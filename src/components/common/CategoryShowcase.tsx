@@ -34,7 +34,7 @@ const CATEGORY_DATA: CategoryBlock[] = [
         id: "rau-cu",
         name: "Rau củ",
         imageUrl:
-          "https://images.unsplash.com/photo-1540420773420-3366772f4999?w=300",
+          "https://images.unsplash.com/photo-1597362925123-77861d3fbac7?w=400",
         link: "/products?categoryId=bea0212c-c97f-46c1-b443-d65946d8fbae",
       },
       {
@@ -42,21 +42,21 @@ const CATEGORY_DATA: CategoryBlock[] = [
         name: "Trái cây",
         imageUrl:
           "https://images.unsplash.com/photo-1619566636858-adf3ef46400b?w=300",
-        link: "/products?categoryId=5eaaf2fb-9f27-4a63-8937-b03978a24f06",
+        link: "/products?categoryId=666674b3-684f-4966-ade1-7c8bbd705edc",
       },
       {
         id: "thit",
         name: "Thịt",
         imageUrl:
           "https://images.unsplash.com/photo-1607623814075-e51df1bdc82f?w=300",
-        link: "/products?category=thit",
+        link: "/products?categoryId=665ec749-7f81-4a00-9494-475abc2622b8",
       },
       {
         id: "thuy-hai-san",
         name: "Thủy hải sản",
         imageUrl:
           "https://images.unsplash.com/photo-1534422298391-e4f8c172dddb?w=300",
-        link: "/products?category=thuy-hai-san",
+        link: "/products?categoryId=56550c6a-03ba-4654-83f3-88441ef9d22b",
       },
     ],
   },
@@ -73,29 +73,29 @@ const CATEGORY_DATA: CategoryBlock[] = [
         id: "banh-keo-snack",
         name: "Bánh, kẹo, snack",
         imageUrl:
-          "https://images.unsplash.com/photo-1582293041079-7814c2f12063?w=300",
-        link: "/products?category=banh-keo-snack",
+          "https://images.unsplash.com/photo-1599490659213-e2b9527bd087?w=400",
+        link: "/products?categoryId=b3b5d2ec-d836-472e-a8d4-426f5b6854d7",
       },
       {
         id: "sua-san-pham-tu-sua",
         name: "Sữa, sản phẩm từ sữa",
         imageUrl:
           "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRXUtsxG9sZ3wzqvwrh5bg6P2PHSaXyXeEG-mjsWJpgMw&s=10",
-        link: "/products?category=sua-san-pham-tu-sua",
+        link: "/products?categoryId=f0b4ca9a-65d8-4b71-b4ea-57b62fba74d3",
       },
       {
         id: "thuc-uong",
         name: "Thức uống",
         imageUrl:
           "https://images.unsplash.com/photo-1622483767028-3f66f32aef97?w=300",
-        link: "/products?category=thuc-uong",
+        link: "/products?categoryId=94945dff-c383-455a-bf58-b98519665ec3",
       },
       {
         id: "gao-gia-vi",
         name: "Gạo, gia vị, thực phẩm khô",
         imageUrl:
           "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSk5RJ80YI8WoE2q0ZrltzLfJFIk5oL6O7hByrm13EWPw&s=10",
-        link: "/products?category=gao-gia-vi",
+        link: "/products?categoryId=e6e371c5-a6fc-4626-ba26-173c33d2542c",
       },
     ],
   },

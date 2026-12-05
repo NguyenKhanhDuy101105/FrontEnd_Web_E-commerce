@@ -48,65 +48,77 @@ export default function BranchOrderManagementPage() {
   const [totalPages, setTotalPages] = useState<number>(1);
   const [totalElements, setTotalElements] = useState<number>(0);
 
+  // State riêng cho số liệu thống kê để không bị nháy "..." khi lọc hay làm mới bảng
+  const [metricsLoading, setMetricsLoading] = useState<boolean>(true);
   const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
   const [totalRevenue, setTotalRevenue] = useState<number>(0);
 
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState<boolean>(false);
 
-  const fetchStatusCounts = useCallback(async () => {
-    if (!branchId) return;
-    try {
-      const [totalResult, ...statusResults] = await Promise.allSettled([
-        branchOrderService.getBranchOrders(branchId, { size: 1 }),
-        ...STATUSES.map((st) =>
-          branchOrderService.getBranchOrders(branchId, {
-            status: st,
-            size: st === "COMPLETED" ? 100 : 1,
-          }),
-        ),
-      ]);
-
-      const countsMap: Record<string, number> = {
-        ALL:
-          totalResult.status === "fulfilled"
-            ? totalResult.value?.data?.totalElements || 0
-            : 0,
-      };
-
-      STATUSES.forEach((st, index) => {
-        const res = statusResults[index];
-        if (res.status === "fulfilled" && res.value?.data) {
-          countsMap[st] = res.value.data.totalElements || 0;
-
-          if (st === "COMPLETED") {
-            const completedOrders = res.value.data.content || [];
-            const revenue = completedOrders
-              .filter((item) => item.status === "COMPLETED")
-              .reduce((sum, item) => sum + (item.totalAmount || 0), 0);
-            setTotalRevenue(revenue);
-          }
-        } else {
-          countsMap[st] = 0;
-          if (st === "COMPLETED") {
-            setTotalRevenue(0);
-          }
-        }
-      });
-
-      setStatusCounts(countsMap);
-
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(
-          new CustomEvent("branch-order-status-synced", {
-            detail: { pendingCount: countsMap["PENDING"] || 0 },
-          }),
-        );
+  const fetchStatusCounts = useCallback(
+    async (options?: { initial?: boolean }) => {
+      if (!branchId) return;
+      if (options?.initial) {
+        setMetricsLoading(true);
       }
-    } catch (err) {
-      console.error("Lỗi khi tải số liệu thống kê đơn:", err);
-    }
-  }, [branchId]);
+      try {
+        const [totalResult, ...statusResults] = await Promise.allSettled([
+          branchOrderService.getBranchOrders(branchId, { size: 1 }),
+          ...STATUSES.map((st) =>
+            branchOrderService.getBranchOrders(branchId, {
+              status: st,
+              size: st === "COMPLETED" ? 100 : 1,
+            }),
+          ),
+        ]);
+
+        const countsMap: Record<string, number> = {
+          ALL:
+            totalResult.status === "fulfilled"
+              ? totalResult.value?.data?.totalElements || 0
+              : 0,
+        };
+
+        STATUSES.forEach((st, index) => {
+          const res = statusResults[index];
+          if (res.status === "fulfilled" && res.value?.data) {
+            countsMap[st] = res.value.data.totalElements || 0;
+
+            if (st === "COMPLETED") {
+              const completedOrders = res.value.data.content || [];
+              const revenue = completedOrders
+                .filter((item) => item.status === "COMPLETED")
+                .reduce((sum, item) => sum + (item.totalAmount || 0), 0);
+              setTotalRevenue(revenue);
+            }
+          } else {
+            countsMap[st] = 0;
+            if (st === "COMPLETED") {
+              setTotalRevenue(0);
+            }
+          }
+        });
+
+        setStatusCounts(countsMap);
+
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(
+            new CustomEvent("branch-order-status-synced", {
+              detail: { pendingCount: countsMap["PENDING"] || 0 },
+            }),
+          );
+        }
+      } catch (err) {
+        console.error("Lỗi khi tải số liệu thống kê đơn:", err);
+      } finally {
+        if (options?.initial) {
+          setMetricsLoading(false);
+        }
+      }
+    },
+    [branchId],
+  );
 
   const fetchOrders = useCallback(
     async (options?: { silent?: boolean }) => {
@@ -142,11 +154,31 @@ export default function BranchOrderManagementPage() {
     [branchId, activeTab, page, searchQuery],
   );
 
+  // Chỉ tải thống kê 1 lần khi khởi tạo chi nhánh
+  useEffect(() => {
+    if (branchId) {
+      fetchStatusCounts({ initial: true });
+    }
+  }, [branchId, fetchStatusCounts]);
+
+  // Chỉ tải lại bảng đơn hàng khi chuyển tab lọc, đổi trang hoặc tìm kiếm
   useEffect(() => {
     if (branchId) {
       fetchOrders();
-      fetchStatusCounts();
     }
+  }, [branchId, fetchOrders]);
+
+  // Nút Làm mới trên Header: chỉ tải lại bảng đơn hàng, giữ nguyên số liệu phía trên không nháy
+  const handleRefreshTableOnly = useCallback(() => {
+    if (!branchId || loading) return;
+    fetchOrders();
+  }, [branchId, loading, fetchOrders]);
+
+  // Khi có thao tác đổi trạng thái đơn trong bảng/modal hoặc realtime: cập nhật âm thầm cả hai
+  const handleOrderMutated = useCallback(() => {
+    if (!branchId) return;
+    fetchOrders({ silent: true });
+    fetchStatusCounts();
   }, [branchId, fetchOrders, fetchStatusCounts]);
 
   useEffect(() => {
@@ -179,15 +211,18 @@ export default function BranchOrderManagementPage() {
   return (
     <div className="p-4 sm:p-6 bg-slate-50 min-h-screen text-slate-800 space-y-6">
       <div className="max-w-[1600px] mx-auto space-y-6">
-        <BranchHeader />
+        <BranchHeader
+          onRefresh={handleRefreshTableOnly}
+          isRefreshing={loading}
+        />
 
         <BranchMetricsCards
-          totalOrders={statusCounts["ALL"] || totalElements}
+          totalOrders={statusCounts["ALL"] ?? totalElements}
           pendingCount={statusCounts["PENDING"] || 0}
           processingCount={statusCounts["PROCESSING"] || 0}
           readyCount={statusCounts["READY_FOR_PICKUP"] || 0}
           totalRevenue={totalRevenue}
-          isLoading={loading}
+          isLoading={metricsLoading}
         />
 
         <BranchFilterToolbar
@@ -216,10 +251,7 @@ export default function BranchOrderManagementPage() {
             setSelectedOrderId(id);
             setIsDetailOpen(true);
           }}
-          onRefresh={() => {
-            fetchOrders();
-            fetchStatusCounts();
-          }}
+          onRefresh={handleOrderMutated}
         />
 
         <BranchOrderDetailModal
@@ -230,10 +262,7 @@ export default function BranchOrderManagementPage() {
             setIsDetailOpen(false);
             setSelectedOrderId(null);
           }}
-          onRefresh={() => {
-            fetchOrders();
-            fetchStatusCounts();
-          }}
+          onRefresh={handleOrderMutated}
         />
       </div>
     </div>

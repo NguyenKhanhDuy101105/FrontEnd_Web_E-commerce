@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
@@ -9,11 +9,17 @@ import {
   ClockIcon,
   PhoneIcon,
   UserIcon,
+  CreditCardIcon,
+  ArrowUturnLeftIcon,
 } from "@heroicons/react/24/outline";
 import orderService, {
   OrderDetail,
   OrderStatus,
 } from "@/src/services/customer/orderService";
+import orderReturnService, {
+  OrderReturnRequest,
+  ReturnStatus,
+} from "@/src/services/customer/orderReturnService";
 import { showToast } from "@/src/utils/toast";
 
 interface OrderDetailModalProps {
@@ -87,6 +93,86 @@ const getStatusBadge = (status: OrderStatus) => {
   }
 };
 
+const getPaymentMethodLabel = (method?: string) => {
+  if (method === "VNPAY") {
+    return "VNPay - Thanh toán trực tuyến VNPay";
+  }
+  return "COD - Thanh toán khi nhận hàng";
+};
+
+const getPaymentStatusBadge = (paymentStatus?: string) => {
+  if (paymentStatus === "PAID") {
+    return (
+      <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200/60 rounded-full text-[11px] font-bold">
+        Đã thanh toán
+      </span>
+    );
+  }
+  if (
+    paymentStatus === "REFUND_PENDING" ||
+    paymentStatus === "REFUND_REQUIRED"
+  ) {
+    return (
+      <span className="px-2 py-0.5 bg-amber-50 text-amber-700 border border-amber-200/60 rounded-full text-[11px] font-bold">
+        Đã thanh toán (Đang hoàn tiền)
+      </span>
+    );
+  }
+  if (paymentStatus === "REFUNDED") {
+    return (
+      <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200/60 rounded-full text-[11px] font-bold">
+        Đã hoàn tiền
+      </span>
+    );
+  }
+  return (
+    <span className="px-2 py-0.5 bg-rose-50 text-rose-700 border border-rose-200/60 rounded-full text-[11px] font-bold">
+      Chưa thanh toán
+    </span>
+  );
+};
+
+const getReturnStatusBadge = (status: ReturnStatus) => {
+  switch (status) {
+    case "REQUESTED":
+      return (
+        <span className="px-2 py-0.5 bg-purple-50 text-purple-700 border border-purple-200/60 rounded-full text-[11px] font-bold">
+          Đang yêu cầu hoàn hàng
+        </span>
+      );
+    case "APPROVED":
+      return (
+        <span className="px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200/60 rounded-full text-[11px] font-bold">
+          Đã duyệt yêu cầu hoàn hàng
+        </span>
+      );
+    case "REFUND_PENDING":
+      return (
+        <span className="px-2 py-0.5 bg-amber-50 text-amber-700 border border-amber-200/60 rounded-full text-[11px] font-bold">
+          Đã nhận hàng hoàn - Đang chờ hoàn tiền
+        </span>
+      );
+    case "REFUNDED":
+      return (
+        <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200/60 rounded-full text-[11px] font-bold">
+          Hoàn hàng & hoàn tiền thành công
+        </span>
+      );
+    case "REJECTED":
+      return (
+        <span className="px-2 py-0.5 bg-rose-50 text-rose-700 border border-rose-200/60 rounded-full text-[11px] font-bold">
+          Yêu cầu hoàn hàng bị từ chối
+        </span>
+      );
+    default:
+      return (
+        <span className="px-2 py-0.5 bg-purple-50 text-purple-700 border border-purple-200/60 rounded-full text-[11px] font-bold">
+          Đang yêu cầu hoàn hàng
+        </span>
+      );
+  }
+};
+
 export default function OrderDetailModal({
   orderId,
   onClose,
@@ -94,6 +180,9 @@ export default function OrderDetailModal({
 }: OrderDetailModalProps) {
   const router = useRouter();
   const [detail, setDetail] = useState<OrderDetail | null>(null);
+  const [latestReturn, setLatestReturn] = useState<OrderReturnRequest | null>(
+    null,
+  );
   const [loading, setLoading] = useState<boolean>(true);
   const [confirming, setConfirming] = useState<boolean>(false);
 
@@ -102,10 +191,35 @@ export default function OrderDetailModal({
 
     const fetchDetail = async () => {
       setLoading(true);
+      setLatestReturn(null);
       try {
         const res = await orderService.getOrderById(orderId);
         if (res.status === "success" && res.data) {
           setDetail(res.data);
+
+          if (
+            res.data.status === "COMPLETED" ||
+            res.data.status === "RETURNED"
+          ) {
+            try {
+              const returnRes =
+                await orderReturnService.getOrderReturns(orderId);
+              if (
+                returnRes.status === "success" &&
+                Array.isArray(returnRes.data) &&
+                returnRes.data.length > 0
+              ) {
+                const sorted = [...returnRes.data].sort(
+                  (a, b) =>
+                    new Date(b.createdAt).getTime() -
+                    new Date(a.createdAt).getTime(),
+                );
+                setLatestReturn(sorted[0]);
+              }
+            } catch {
+              // Bỏ qua nếu đơn chưa có phiếu hoàn hàng
+            }
+          }
         }
       } catch (error) {
         console.error("Lỗi khi lấy chi tiết đơn hàng:", error);
@@ -130,6 +244,21 @@ export default function OrderDetailModal({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [orderId, onClose]);
+
+  const parsedReturnReason = useMemo(() => {
+    const raw = latestReturn?.reason || "";
+    const marker = "| Hoàn tiền:";
+    const markerIndex = raw.indexOf(marker);
+
+    if (markerIndex === -1) {
+      return { reasonText: raw, bankInfo: "" };
+    }
+
+    return {
+      reasonText: raw.slice(0, markerIndex).trim(),
+      bankInfo: raw.slice(markerIndex + marker.length).trim(),
+    };
+  }, [latestReturn?.reason]);
 
   if (!orderId) return null;
 
@@ -161,6 +290,12 @@ export default function OrderDetailModal({
     detail?.status === "DELIVERED_PENDING_CONFIRMATION" ||
     detail?.status === "READY_FOR_PICKUP";
 
+  const extendedDetail = detail as
+    | (OrderDetail & { returnStatus?: ReturnStatus })
+    | null;
+  const activeReturnStatus =
+    latestReturn?.status || extendedDetail?.returnStatus || null;
+
   return (
     <div
       onClick={onClose}
@@ -175,7 +310,7 @@ export default function OrderDetailModal({
             <h3 className="font-bold text-base sm:text-lg text-slate-800 truncate">
               Chi tiết đơn hàng #{detail?.orderCode || "..."}
             </h3>
-            <div className="flex items-center justify-between gap-2 mt-1.5 pr-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 mt-1.5 pr-2">
               <p className="text-xs text-slate-500">
                 Ngày đặt:{" "}
                 {detail?.createdAt
@@ -183,7 +318,10 @@ export default function OrderDetailModal({
                   : "..."}
               </p>
               {detail && (
-                <div>{getStatusBadge(detail.status as OrderStatus)}</div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs text-slate-500">Trạng thái:</span>
+                  {getStatusBadge(detail.status as OrderStatus)}
+                </div>
               )}
             </div>
           </div>
@@ -250,6 +388,71 @@ export default function OrderDetailModal({
                   </div>
                 )}
               </div>
+
+              <div className="bg-slate-50 rounded-lg p-4 border border-slate-100 space-y-2 text-xs">
+                <h4 className="font-bold text-slate-800 mb-2 border-b border-slate-200/60 pb-1 flex items-center gap-1.5">
+                  <CreditCardIcon className="w-4 h-4 text-slate-500" />
+                  <span>Thông tin thanh toán</span>
+                </h4>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-slate-600">
+                  <span>Phương thức thanh toán:</span>
+                  <span className="font-semibold text-slate-800">
+                    {getPaymentMethodLabel(detail.paymentMethod)}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-slate-600">
+                  <span>Trạng thái thanh toán:</span>
+                  {getPaymentStatusBadge(detail.paymentStatus)}
+                </div>
+              </div>
+
+              {activeReturnStatus && (
+                <div className="bg-slate-50 rounded-lg p-4 border border-slate-100 space-y-2 text-xs">
+                  <h4 className="font-bold text-slate-800 mb-2 border-b border-slate-200/60 pb-1 flex items-center gap-1.5">
+                    <ArrowUturnLeftIcon className="w-4 h-4 text-purple-600" />
+                    <span>Thông tin hoàn hàng</span>
+                  </h4>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-slate-600">
+                    <span>Trạng thái hoàn hàng:</span>
+                    {getReturnStatusBadge(activeReturnStatus)}
+                  </div>
+                  {typeof latestReturn?.refundAmount === "number" &&
+                    latestReturn.refundAmount > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-slate-600">
+                        <span>Số tiền hoàn trả:</span>
+                        <span className="font-bold text-rose-600">
+                          {latestReturn.refundAmount.toLocaleString("vi-VN")}đ
+                        </span>
+                      </div>
+                    )}
+                  {parsedReturnReason.reasonText && (
+                    <div className="text-slate-600 pt-1 border-t border-slate-200/60">
+                      <span className="text-slate-500">Lý do hoàn hàng: </span>
+                      <span className="font-medium text-slate-800">
+                        {parsedReturnReason.reasonText}
+                      </span>
+                    </div>
+                  )}
+                  {parsedReturnReason.bankInfo && (
+                    <div className="text-slate-600">
+                      <span className="text-slate-500">
+                        Tài khoản nhận hoàn tiền:{" "}
+                      </span>
+                      <span className="font-mono font-semibold text-emerald-700">
+                        {parsedReturnReason.bankInfo}
+                      </span>
+                    </div>
+                  )}
+                  {latestReturn?.adminNote && (
+                    <div className="text-slate-600 italic pt-1 border-t border-slate-200/60">
+                      <span className="text-slate-500 not-italic">
+                        Phản hồi từ cửa hàng:{" "}
+                      </span>
+                      <span>{latestReturn.adminNote}</span>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div>
                 <h4 className="font-bold text-xs text-slate-800 mb-3">

@@ -160,6 +160,11 @@ export default function AdminPortalLayout({
       href: "/admin/reviews",
       icon: ChatBubbleLeftRightIcon,
     },
+    {
+      name: "Xử lý hoàn tiền",
+      href: "/admin/refund",
+      icon: ChatBubbleLeftRightIcon,
+    },
   ];
 
   const handleLogout = () => {

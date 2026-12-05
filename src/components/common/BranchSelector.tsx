@@ -9,6 +9,7 @@ import {
   PaperAirplaneIcon,
   ChevronDownIcon,
   XMarkIcon,
+  ClockIcon,
 } from "@heroicons/react/24/outline";
 import { useAuthGuard } from "@/src/hooks/useAuthGuard";
 import { addressService } from "@/src/services/customer/addressService";
@@ -19,6 +20,20 @@ import { showToast } from "@/src/utils/toast";
 import LoadingSpinner from "@/src/components/common/LoadingSpinner";
 
 const CLICK_COOLDOWN_MS = 5000;
+
+const getDailyOperatingHours = (openingHours?: Branch["openingHours"]) => {
+  if (!openingHours) return "07:00 - 22:00";
+  return (
+    openingHours.mon ||
+    openingHours.tue ||
+    openingHours.wed ||
+    openingHours.thu ||
+    openingHours.fri ||
+    openingHours.sat ||
+    openingHours.sun ||
+    "07:00 - 22:00"
+  );
+};
 
 export default function BranchSelector() {
   const router = useRouter();
@@ -216,13 +231,16 @@ export default function BranchSelector() {
                   <button
                     type="button"
                     onClick={handleGoToAddressPage}
-                    className="flex items-center space-x-1 text-xs font-semibold text-blue-600 hover:text-blue-800 cursor-pointer"
+                    className="flex items-center space-x-1 text-xs font-semibold text-blue-600 hover:text-blue-800 cursor-pointer shrink-0"
                   >
                     <PencilSquareIcon className="w-4 h-4" />
                     <span>Thay đổi</span>
                   </button>
                 </div>
-                <p className="text-xs text-slate-500 mt-2 leading-relaxed pl-1">
+                <p
+                  title={userAddress}
+                  className="text-xs text-slate-500 mt-2 pl-1 truncate"
+                >
                   {userAddress}
                 </p>
               </div>
@@ -257,6 +275,15 @@ export default function BranchSelector() {
                         <MapPinIcon className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                         <p className="text-[11px] text-slate-500 leading-snug">
                           {branch.address}
+                        </p>
+                      </div>
+                      <div className="flex items-center space-x-2 mt-1.5">
+                        <ClockIcon className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <p className="text-[11px] text-slate-500">
+                          Giờ hoạt động:{" "}
+                          <span className="font-semibold text-slate-700">
+                            {getDailyOperatingHours(branch.openingHours)}
+                          </span>
                         </p>
                       </div>
                     </div>
@@ -312,13 +339,16 @@ export default function BranchSelector() {
                         <button
                           type="button"
                           onClick={handleGoToAddressPage}
-                          className="flex items-center space-x-1 text-xs font-bold text-[#0d5c3a] cursor-pointer"
+                          className="flex items-center space-x-1 text-xs font-bold text-[#0d5c3a] cursor-pointer shrink-0"
                         >
                           <PencilSquareIcon className="w-4 h-4" />
                           <span>Thay đổi</span>
                         </button>
                       </div>
-                      <p className="text-xs text-slate-600 leading-relaxed">
+                      <p
+                        title={userAddress}
+                        className="text-xs text-slate-600 truncate"
+                      >
                         {userAddress}
                       </p>
                     </div>
@@ -350,9 +380,23 @@ export default function BranchSelector() {
                                   {branch.distanceKm?.toFixed(1)} km
                                 </span>
                               </div>
-                              <p className="text-[11px] text-slate-500 mt-1.5 leading-snug">
-                                {branch.address}
-                              </p>
+                              <div className="flex items-start space-x-1.5 mt-1.5">
+                                <MapPinIcon className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                                <p className="text-[11px] text-slate-500 leading-snug">
+                                  {branch.address}
+                                </p>
+                              </div>
+                              <div className="flex items-center space-x-1.5 mt-1">
+                                <ClockIcon className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                <p className="text-[11px] text-slate-500">
+                                  Giờ hoạt động:{" "}
+                                  <span className="font-semibold text-slate-700">
+                                    {getDailyOperatingHours(
+                                      branch.openingHours,
+                                    )}
+                                  </span>
+                                </p>
+                              </div>
                             </div>
                           );
                         })}

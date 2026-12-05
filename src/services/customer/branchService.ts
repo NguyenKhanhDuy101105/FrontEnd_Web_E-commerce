@@ -1,15 +1,46 @@
 import axiosClient from "@/src/lib/axiosClient";
 
+export interface BranchOpeningHours {
+  mon?: string;
+  tue?: string;
+  wed?: string;
+  thu?: string;
+  fri?: string;
+  sat?: string;
+  sun?: string;
+  [key: string]: string | undefined;
+}
+
+export type BranchStatus = "ACTIVE" | "INACTIVE" | "MAINTENANCE" | string;
+
 export interface Branch {
   id: string;
+  accountId: string;
   name: string;
   address: string;
   lat: number;
   lng: number;
   phone: string;
   deliveryRadiusKm: number;
-  distanceKm: number;
-  deliverable: boolean;
+  targetRevenue: number;
+  isWarehouse: boolean;
+  openingHours: BranchOpeningHours;
+  status: BranchStatus;
+  createdAt: string;
+  distanceKm?: number;
+  deliverable?: boolean;
+}
+
+export interface PaginatedBranchData {
+  content: Branch[];
+  empty: boolean;
+  first: boolean;
+  last: boolean;
+  number: number;
+  numberOfElements: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
 }
 
 export interface ApiResponse<T> {
@@ -44,9 +75,19 @@ export const branchService = {
    * GET: /api/branches
    * Lấy danh sách tất cả các chi nhánh
    */
-  getAllBranches: async (): Promise<ApiResponse<Branch[]>> => {
-    const response =
-      await axiosClient.get<ApiResponse<Branch[]>>("/api/branches");
+  getAllBranches: async (params?: {
+    page?: number;
+    size?: number;
+  }): Promise<ApiResponse<PaginatedBranchData>> => {
+    const response = await axiosClient.get<ApiResponse<PaginatedBranchData>>(
+      "/api/branches",
+      {
+        params: {
+          page: params?.page ?? 0,
+          size: params?.size ?? 20,
+        },
+      },
+    );
     return response.data;
   },
 

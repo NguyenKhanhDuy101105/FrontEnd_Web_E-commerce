@@ -104,7 +104,8 @@ export default function ApproveRequestModal({
         onClick={(e) => e.stopPropagation()}
         className="bg-white rounded-xl shadow-2xl border border-slate-100 w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden"
       >
-        <div className="px-4 sm:px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
+        {/* Header cố định */}
+        <div className="px-4 sm:px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0 bg-white">
           <div className="min-w-0">
             <h2 className="text-base sm:text-lg font-bold text-slate-900 truncate">
               Phê duyệt yêu cầu nhập hàng
@@ -129,75 +130,130 @@ export default function ApproveRequestModal({
 
         <form
           onSubmit={handleSubmit}
-          className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4"
+          className="flex-1 min-h-0 flex flex-col overflow-hidden"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-100 text-xs">
-            <div>
-              <span className="text-slate-400 block">Người đề xuất</span>
-              <span className="font-semibold text-slate-800">
-                {request.requestedByName}
-              </span>
-            </div>
-            <div>
-              <span className="text-slate-400 block">Thời gian gửi</span>
-              <span className="font-semibold text-slate-800">
-                {new Date(request.createdAt).toLocaleString("vi-VN")}
-              </span>
-            </div>
-            {request.reason && (
-              <div className="sm:col-span-2">
-                <span className="text-slate-400 block">Lý do chi nhánh</span>
-                <span className="font-medium text-slate-700">
-                  {request.reason}
+          {/* Vùng thân Form */}
+          <div className="flex-1 min-h-0 flex flex-col p-4 sm:p-6 gap-4 overflow-hidden">
+            {/* Thông tin chung cố định phía trên */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-100 text-xs shrink-0">
+              <div>
+                <span className="text-slate-400 block">Người đề xuất</span>
+                <span className="font-semibold text-slate-800">
+                  {request.requestedByName}
                 </span>
               </div>
-            )}
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-700">
-                Điều chỉnh số lượng phê duyệt ({request.items.length} sản phẩm)
-              </span>
-              <button
-                type="button"
-                onClick={handleSetAllRequested}
-                className="text-xs font-semibold text-emerald-600 hover:underline cursor-pointer"
-              >
-                Duyệt tối đa theo đề xuất
-              </button>
+              <div>
+                <span className="text-slate-400 block">Thời gian gửi</span>
+                <span className="font-semibold text-slate-800">
+                  {new Date(request.createdAt).toLocaleString("vi-VN")}
+                </span>
+              </div>
+              {request.reason && (
+                <div className="sm:col-span-2">
+                  <span className="text-slate-400 block">Lý do chi nhánh</span>
+                  <span className="font-medium text-slate-700">
+                    {request.reason}
+                  </span>
+                </div>
+              )}
             </div>
 
-            <div className="hidden sm:block border border-slate-200 rounded-xl overflow-hidden">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
-                    <th className="py-2.5 px-3.5">Sản phẩm</th>
-                    <th className="py-2.5 px-3 text-center">ĐVT</th>
-                    <th className="py-2.5 px-3 text-right">Đề xuất</th>
-                    <th className="py-2.5 px-3.5 text-right w-36">
-                      Số lượng duyệt
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {request.items.map((item) => (
-                    <tr key={item.id} className="hover:bg-slate-50/60">
-                      <td className="py-2.5 px-3.5">
-                        <p className="font-semibold text-slate-800">
-                          {item.productName}
-                        </p>
-                        <p className="text-[11px] text-slate-400">
-                          SKU: {item.productSku}
-                        </p>
-                      </td>
-                      <td className="py-2.5 px-3 text-center text-slate-500">
-                        {item.unit || "-"}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-bold text-slate-700">
-                        {item.requestedQuantity}
-                      </td>
-                      <td className="py-2.5 px-3.5 text-right">
+            {/* Khu vực bảng sản phẩm có thanh scroll dọc riêng */}
+            <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <span className="text-xs font-bold text-slate-700">
+                  Điều chỉnh số lượng phê duyệt ({request.items.length} sản
+                  phẩm)
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSetAllRequested}
+                  className="text-xs font-semibold text-emerald-600 hover:underline cursor-pointer"
+                >
+                  Duyệt tối đa theo đề xuất
+                </button>
+              </div>
+
+              {/* Desktop Table với thanh scroll dọc & sticky header */}
+              <div className="hidden sm:block flex-1 min-h-0 overflow-y-scroll border border-slate-200 rounded-xl [&::-webkit-scrollbar]:w-2.5 [&::-webkit-scrollbar-track]:bg-slate-100 [&::-webkit-scrollbar-thumb]:bg-slate-300 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-slate-400">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_#e2e8f0]">
+                    <tr className="text-slate-600 font-bold">
+                      <th className="py-2.5 px-3.5 bg-slate-50">Sản phẩm</th>
+                      <th className="py-2.5 px-3 text-center bg-slate-50">
+                        ĐVT
+                      </th>
+                      <th className="py-2.5 px-3 text-right bg-slate-50">
+                        Đề xuất
+                      </th>
+                      <th className="py-2.5 px-3.5 text-right w-36 bg-slate-50">
+                        Số lượng duyệt
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {request.items.map((item) => (
+                      <tr key={item.id} className="hover:bg-slate-50/60">
+                        <td className="py-2.5 px-3.5">
+                          <p className="font-semibold text-slate-800">
+                            {item.productName}
+                          </p>
+                          <p className="text-[11px] text-slate-400">
+                            SKU: {item.productSku}
+                          </p>
+                        </td>
+                        <td className="py-2.5 px-3 text-center text-slate-500">
+                          {item.unit || "-"}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-bold text-slate-700">
+                          {item.requestedQuantity}
+                        </td>
+                        <td className="py-2.5 px-3.5 text-right">
+                          <input
+                            type="number"
+                            min={0}
+                            value={quantities[item.id] ?? 0}
+                            onChange={(e) =>
+                              handleQuantityChange(
+                                item.id,
+                                parseInt(e.target.value, 10),
+                              )
+                            }
+                            className="w-24 px-2.5 py-1 text-xs font-bold text-right border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500 tabular-nums"
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Mobile Cards với thanh scroll dọc */}
+              <div className="sm:hidden flex-1 min-h-0 overflow-y-scroll space-y-2.5 pr-1">
+                {request.items.map((item) => (
+                  <div
+                    key={item.id}
+                    className="p-3 rounded-xl border border-slate-200 bg-white space-y-2"
+                  >
+                    <div>
+                      <p className="text-xs font-bold text-slate-800">
+                        {item.productName}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        SKU: {item.productSku} • ĐVT: {item.unit || "-"}
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+                      <span className="text-slate-500">
+                        Đề xuất:{" "}
+                        <strong className="text-slate-800">
+                          {item.requestedQuantity}
+                        </strong>
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-slate-600 font-medium">
+                          Duyệt:
+                        </span>
                         <input
                           type="number"
                           min={0}
@@ -208,75 +264,36 @@ export default function ApproveRequestModal({
                               parseInt(e.target.value, 10),
                             )
                           }
-                          className="w-24 px-2.5 py-1 text-xs font-bold text-right border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500"
+                          className="w-20 px-2 py-1 text-xs font-bold text-center border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500 tabular-nums"
                         />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="sm:hidden space-y-2.5">
-              {request.items.map((item) => (
-                <div
-                  key={item.id}
-                  className="p-3 rounded-xl border border-slate-200 bg-white space-y-2"
-                >
-                  <div>
-                    <p className="text-xs font-bold text-slate-800">
-                      {item.productName}
-                    </p>
-                    <p className="text-[11px] text-slate-400">
-                      SKU: {item.productSku} • ĐVT: {item.unit || "-"}
-                    </p>
-                  </div>
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
-                    <span className="text-slate-500">
-                      Đề xuất:{" "}
-                      <strong className="text-slate-800">
-                        {item.requestedQuantity}
-                      </strong>
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <span className="text-slate-600 font-medium">Duyệt:</span>
-                      <input
-                        type="number"
-                        min={0}
-                        value={quantities[item.id] ?? 0}
-                        onChange={(e) =>
-                          handleQuantityChange(
-                            item.id,
-                            parseInt(e.target.value, 10),
-                          )
-                        }
-                        className="w-20 px-2 py-1 text-xs font-bold text-center border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500"
-                      />
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
+            </div>
+
+            {/* Ghi chú phản hồi cố định phía dưới bảng */}
+            <div className="shrink-0">
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                Ghi chú phản hồi cho chi nhánh (tùy chọn)
+              </label>
+              <textarea
+                rows={2}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="VD: Đã duyệt xuất kho tổng, dự kiến giao trong sáng mai..."
+                className="w-full px-3.5 py-2 text-xs sm:text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+              />
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              Ghi chú phản hồi cho chi nhánh (tùy chọn)
-            </label>
-            <textarea
-              rows={2}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="VD: Đã duyệt xuất kho tổng, dự kiến giao trong sáng mai..."
-              className="w-full px-3.5 py-2 text-xs sm:text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
-            />
-          </div>
-
-          <div className="pt-3 border-t border-slate-100 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3">
+          {/* Footer nút xác nhận cố định dưới cùng */}
+          <div className="px-4 sm:px-6 py-3.5 border-t border-slate-100 bg-white shrink-0 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3">
             <span className="text-xs text-slate-500 text-center sm:text-left">
               Tổng số lượng phê duyệt:{" "}
-              <strong className="text-emerald-700 text-sm">
-                {totalApproved}
+              <strong className="text-emerald-700 text-sm tabular-nums">
+                {totalApproved.toLocaleString("vi-VN")}
               </strong>{" "}
               đơn vị
             </span>

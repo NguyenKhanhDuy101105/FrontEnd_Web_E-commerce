@@ -9,11 +9,12 @@ import {
   CreateUserPayload,
   UpdateUserPayload,
 } from "@/src/services/admin/adminAccountService";
-import axiosClient from "@/src/lib/axiosClient";
+import { adminBranchService } from "@/src/services/admin/adminBranchService";
 
 interface BranchOption {
   id: string;
   name: string;
+  status?: string;
 }
 
 interface UserFormModalProps {
@@ -52,14 +53,12 @@ export default function UserFormModal({
     const fetchBranches = async () => {
       setLoadingBranches(true);
       try {
-        const response = await axiosClient.get("/api/branches", {
-          params: { page: 0, size: 100, status: "ACTIVE" },
+        const res = await adminBranchService.getBranches({
+          page: 0,
+          size: 100,
         });
-        if (response.data?.data?.content) {
-          setBranches(response.data.data.content);
-        } else if (Array.isArray(response.data?.data)) {
-          setBranches(response.data.data);
-        }
+        const list = res.data?.content || [];
+        setBranches(list.filter((b) => b.status === "ACTIVE"));
       } catch (error) {
         console.error("Lỗi khi tải danh sách chi nhánh:", error);
       } finally {
@@ -73,6 +72,9 @@ export default function UserFormModal({
   useEffect(() => {
     setShowPassword(false);
     if (editingUser) {
+      const userWithBranch = editingUser as User & {
+        branch?: { id?: string };
+      };
       setFormData({
         fullName: editingUser.fullName || "",
         phone: editingUser.phone || "",
@@ -82,7 +84,7 @@ export default function UserFormModal({
         gender: editingUser.gender || "NAM",
         role: editingUser.role === "ADMIN" ? "ADMIN" : "BRANCH",
         status: editingUser.status || "ACTIVE",
-        branchId: editingUser.branchId || "",
+        branchId: editingUser.branchId || userWithBranch.branch?.id || "",
       });
     } else {
       setFormData({
@@ -101,22 +103,29 @@ export default function UserFormModal({
 
   if (!isOpen) return null;
 
+  const isMissingBranchOnEdit =
+    Boolean(editingUser) && formData.role === "BRANCH" && !formData.branchId;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     try {
-      const payload: any = {
-        fullName: formData.fullName,
-        phone: formData.phone,
-        email: formData.email,
+      const payload: UpdateUserPayload & CreateUserPayload = {
+        fullName: formData.fullName.trim(),
+        phone: formData.phone.trim(),
+        email: formData.email.trim(),
         birthDate: formData.birthDate || undefined,
         gender: formData.gender,
         role: formData.role,
-        branchId: formData.role === "BRANCH" ? formData.branchId || null : null,
+        branchId:
+          formData.role === "BRANCH"
+            ? formData.branchId || undefined
+            : undefined,
+        password: formData.password || "",
       };
 
-      if (formData.password) {
-        payload.password = formData.password;
+      if (!formData.password) {
+        delete (payload as Partial<CreateUserPayload>).password;
       }
 
       if (editingUser) {
@@ -321,7 +330,11 @@ export default function UserFormModal({
                 onChange={(e) =>
                   setFormData({ ...formData, branchId: e.target.value })
                 }
-                className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 bg-white"
+                className={`w-full px-3 py-2 text-xs border rounded-lg focus:outline-none focus:ring-1 bg-white ${
+                  isMissingBranchOnEdit
+                    ? "border-amber-400 ring-1 ring-amber-400 focus:border-amber-500 focus:ring-amber-500"
+                    : "border-slate-200 focus:border-emerald-500 focus:ring-emerald-500"
+                }`}
               >
                 <option value="">
                   {loadingBranches
@@ -334,6 +347,12 @@ export default function UserFormModal({
                   </option>
                 ))}
               </select>
+              {isMissingBranchOnEdit && (
+                <p className="text-[11px] text-amber-600 mt-1">
+                  Tài khoản hiện chưa liên kết chi nhánh nào. Vui lòng chọn chi
+                  nhánh trước khi lưu.
+                </p>
+              )}
             </div>
           )}
 

@@ -2,10 +2,18 @@ import axiosClient from "@/src/lib/axiosClient";
 
 export interface RecipeIngredientSuggestion {
   productId: string;
+  name?: string;
+  productName?: string;
+  imageUrl?: string;
+  basePrice?: number;
+  price?: number;
+  unit?: string;
   quantity: number;
-  isRequired: boolean;
-  group: string;
-  note: string;
+  required?: boolean;
+  isRequired?: boolean;
+  activeProduct?: boolean;
+  group?: string;
+  note?: string | null;
 }
 
 export interface RecipeSuggestionItem {

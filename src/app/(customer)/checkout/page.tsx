@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { Suspense } from "react";
 import AddressSelector from "./components/shipping/AddressSelector";
 import BranchAndNoteSelector from "./components/shipping/BranchAndNoteSelector";
 import PaymentSection from "./components/payment/PaymentSection";
@@ -12,7 +12,7 @@ import OtherRecipientForm from "./components/shipping/OtherRecipientForm";
 import VoucherSelectModal from "@/src/components/common/VoucherSelectModal";
 import { useCheckout } from "@/src/hooks/useCheckout";
 
-export default function CheckoutPage() {
+function CheckoutContent() {
   const {
     addresses,
     nearbyBranches,
@@ -189,5 +189,19 @@ export default function CheckoutPage() {
         selectedVoucherCode={selectedVoucher?.code}
       />
     </div>
+  );
+}
+
+export default function CheckoutPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="p-8 text-center text-sm text-slate-500">
+          Đang tải trang thanh toán...
+        </div>
+      }
+    >
+      <CheckoutContent />
+    </Suspense>
   );
 }

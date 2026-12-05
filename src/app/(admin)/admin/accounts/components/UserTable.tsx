@@ -6,13 +6,19 @@ import {
   UserRole,
   UserStatus,
 } from "@/src/services/admin/adminAccountService";
-import { PencilSquareIcon, TrashIcon } from "@heroicons/react/24/outline";
+import {
+  ArrowPathIcon,
+  PencilSquareIcon,
+  TrashIcon,
+} from "@heroicons/react/24/outline";
 
 interface UserTableProps {
   users: User[];
   loading: boolean;
+  restoringUserId?: string | null;
   onEdit: (user: User) => void;
   onDelete: (user: User) => void;
+  onRestore: (user: User) => void;
 }
 
 const getRoleBadge = (role: UserRole) => {
@@ -65,8 +71,10 @@ const getStatusBadge = (status: UserStatus) => {
 export default function UserTable({
   users,
   loading,
+  restoringUserId = null,
   onEdit,
   onDelete,
+  onRestore,
 }: UserTableProps) {
   if (loading) {
     return (
@@ -94,6 +102,8 @@ export default function UserTable({
       <div className="block lg:hidden divide-y divide-slate-100">
         {users.map((user) => {
           const isCustomer = user.role === "CUSTOMER";
+          const isLocked = user.status === "LOCKED";
+          const isRestoring = restoringUserId === user.id;
 
           return (
             <div key={user.id} className="p-4 space-y-3 bg-white text-xs">
@@ -117,14 +127,28 @@ export default function UserTable({
                       <PencilSquareIcon className="w-4.5 h-4.5" />
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => onDelete(user)}
-                    className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
-                    title="Xóa tài khoản"
-                  >
-                    <TrashIcon className="w-4.5 h-4.5" />
-                  </button>
+                  {isLocked ? (
+                    <button
+                      type="button"
+                      disabled={isRestoring}
+                      onClick={() => onRestore(user)}
+                      className="p-1.5 text-emerald-600 hover:bg-emerald-50 disabled:opacity-50 rounded-lg transition cursor-pointer"
+                      title="Khôi phục tài khoản"
+                    >
+                      <ArrowPathIcon
+                        className={`w-4.5 h-4.5 ${isRestoring ? "animate-spin" : ""}`}
+                      />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onDelete(user)}
+                      className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
+                      title="Tạm khóa tài khoản"
+                    >
+                      <TrashIcon className="w-4.5 h-4.5" />
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -132,7 +156,7 @@ export default function UserTable({
                 <div className="text-slate-700 font-medium truncate">
                   {user.email || "—"}
                 </div>
-                <div className="text-slate-500"> {user.phone || "—"}</div>
+                <div className="text-slate-500">{user.phone || "—"}</div>
               </div>
 
               <div className="flex items-center justify-between gap-2 pt-1">
@@ -168,6 +192,8 @@ export default function UserTable({
           <tbody className="divide-y divide-slate-100">
             {users.map((user) => {
               const isCustomer = user.role === "CUSTOMER";
+              const isLocked = user.status === "LOCKED";
+              const isRestoring = restoringUserId === user.id;
 
               return (
                 <tr
@@ -211,14 +237,28 @@ export default function UserTable({
                       </button>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => onDelete(user)}
-                      className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
-                      title="Xóa tài khoản"
-                    >
-                      <TrashIcon className="w-4 h-4" />
-                    </button>
+                    {isLocked ? (
+                      <button
+                        type="button"
+                        disabled={isRestoring}
+                        onClick={() => onRestore(user)}
+                        className="p-1.5 text-emerald-600 hover:bg-emerald-50 disabled:opacity-50 rounded-lg transition cursor-pointer"
+                        title="Khôi phục tài khoản"
+                      >
+                        <ArrowPathIcon
+                          className={`w-4 h-4 ${isRestoring ? "animate-spin" : ""}`}
+                        />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onDelete(user)}
+                        className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
+                        title="Tạm khóa tài khoản"
+                      >
+                        <TrashIcon className="w-4 h-4" />
+                      </button>
+                    )}
                   </td>
                 </tr>
               );

@@ -2,12 +2,14 @@ import axiosClient from "@/src/lib/axiosClient";
 
 export interface AdminBranchItem {
   id: string;
+  accountId?: string;
   name: string;
   address: string;
   lat: number;
   lng: number;
   phone: string;
   deliveryRadiusKm: number;
+  targetRevenue?: number;
   isWarehouse: boolean;
   openingHours?: Record<string, string>;
   status: string;
@@ -136,6 +138,19 @@ export const adminBranchService = {
   deleteBranch: async (branchId: string): Promise<ApiResponse<string>> => {
     const response = await axiosClient.delete<ApiResponse<string>>(
       `/api/admin/branches/${branchId}`,
+    );
+    return response.data;
+  },
+
+  /**
+   * PUT: /api/admin/branches/{branchId}/restore
+   * Khôi phục một chi nhánh / kho siêu thị đã xóa theo ID
+   */
+  restoreBranch: async (
+    branchId: string,
+  ): Promise<ApiResponse<AdminBranchItem>> => {
+    const response = await axiosClient.put<ApiResponse<AdminBranchItem>>(
+      `/api/admin/branches/${branchId}/restore`,
     );
     return response.data;
   },

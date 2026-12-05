@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import BranchHeader from "./components/BranchHeader";
 import BranchListTab from "./components/BranchListTab";
-import BranchMonitoringTab from "./components/BranchMonitoringTab";
 import AddBranchModal from "./components/AddBranchModal";
 import DeleteBranchModal from "./components/DeleteBranchModal";
 import {
@@ -23,8 +22,6 @@ const normalizeText = (text: string) =>
     .trim();
 
 export default function BranchManagementPage() {
-  const [activeTab, setActiveTab] = useState<"list" | "monitoring">("list");
-
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedBranch, setSelectedBranch] = useState<AdminBranchItem | null>(
     null,
@@ -35,6 +32,9 @@ export default function BranchManagementPage() {
     null,
   );
   const [deleteLoading, setDeleteLoading] = useState(false);
+  const [restoringBranchId, setRestoringBranchId] = useState<string | null>(
+    null,
+  );
 
   const [allBranches, setAllBranches] = useState<AdminBranchItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -152,16 +152,34 @@ export default function BranchManagementPage() {
     try {
       const res = await adminBranchService.deleteBranch(branchId);
       if (res.status === "success") {
-        showToast.success("Xóa chi nhánh thành công!");
+        showToast.success(
+          "Chuyển chi nhánh sang trạng thái bảo trì thành công!",
+        );
         setIsDeleteModalOpen(false);
         setBranchToDelete(null);
         await reloadBranches();
       }
     } catch (error) {
-      console.error("Lỗi xóa chi nhánh:", error);
-      showToast.error("Không thể xóa chi nhánh này!");
+      console.error("Lỗi chuyển bảo trì chi nhánh:", error);
+      showToast.error("Không thể chuyển trạng thái chi nhánh này!");
     } finally {
       setDeleteLoading(false);
+    }
+  };
+
+  const handleRestoreBranch = async (branch: AdminBranchItem) => {
+    setRestoringBranchId(branch.id);
+    try {
+      const res = await adminBranchService.restoreBranch(branch.id);
+      if (res.status === "success") {
+        showToast.success(`Đã khôi phục hoạt động cho ${branch.name}!`);
+        await reloadBranches();
+      }
+    } catch (error) {
+      console.error("Lỗi khôi phục chi nhánh:", error);
+      showToast.error("Không thể khôi phục chi nhánh này!");
+    } finally {
+      setRestoringBranchId(null);
     }
   };
 
@@ -187,54 +205,28 @@ export default function BranchManagementPage() {
 
   return (
     <div className="p-6 bg-slate-50 min-h-screen text-slate-800 space-y-5">
-      <BranchHeader onOpenAddModal={handleOpenAddModal} />
+      <BranchHeader
+        onOpenAddModal={handleOpenAddModal}
+        onRefresh={reloadBranches}
+        isRefreshing={loading}
+      />
 
-      <div className="flex items-center justify-between border-b border-slate-200 pb-1">
-        <div className="flex space-x-2">
-          <button
-            type="button"
-            onClick={() => setActiveTab("list")}
-            className={`px-4 py-2 font-semibold text-sm rounded-t-lg transition-colors flex items-center gap-2 cursor-pointer ${
-              activeTab === "list"
-                ? "bg-white text-emerald-700 border border-b-0 border-slate-200 shadow-xs"
-                : "text-slate-500 hover:text-slate-700"
-            }`}
-          >
-            <span>Danh sách chi nhánh</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("monitoring")}
-            className={`px-4 py-2 font-semibold text-sm rounded-t-lg transition-colors flex items-center gap-2 cursor-pointer ${
-              activeTab === "monitoring"
-                ? "bg-white text-emerald-700 border border-b-0 border-slate-200 shadow-xs"
-                : "text-slate-500 hover:text-slate-700"
-            }`}
-          >
-            <span>Giám sát hoạt động</span>
-          </button>
-        </div>
-      </div>
-
-      {activeTab === "list" ? (
-        <BranchListTab
-          branches={filteredBranches}
-          loading={loading}
-          searchTerm={searchTerm}
-          onSearchChange={handleSearchChange}
-          onClearSearch={handleClearSearch}
-          statusFilter={statusFilter}
-          onStatusFilterChange={(value) => {
-            setStatusFilter(value);
-            setPage(0);
-          }}
-          onEditBranch={handleOpenEditModal}
-          onDeleteBranch={handleOpenDeleteModal}
-        />
-      ) : (
-        <BranchMonitoringTab />
-      )}
+      <BranchListTab
+        branches={filteredBranches}
+        loading={loading}
+        restoringBranchId={restoringBranchId}
+        searchTerm={searchTerm}
+        onSearchChange={handleSearchChange}
+        onClearSearch={handleClearSearch}
+        statusFilter={statusFilter}
+        onStatusFilterChange={(value) => {
+          setStatusFilter(value);
+          setPage(0);
+        }}
+        onEditBranch={handleOpenEditModal}
+        onDeleteBranch={handleOpenDeleteModal}
+        onRestoreBranch={handleRestoreBranch}
+      />
 
       <AddBranchModal
         isOpen={isModalOpen}

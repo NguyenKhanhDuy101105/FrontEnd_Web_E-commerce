@@ -1,7 +1,10 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { MagnifyingGlassIcon } from "@heroicons/react/24/outline";
+import {
+  MagnifyingGlassIcon,
+  ArrowPathIcon,
+} from "@heroicons/react/24/outline";
 import {
   InventoryRequest,
   InventoryRequestStatus,
@@ -129,14 +132,31 @@ export default function AdminReplenishmentPage() {
 
   return (
     <div className="p-4 sm:p-6 bg-slate-50 min-h-screen text-slate-800 space-y-6">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
-          Quản lý nhập hàng chi nhánh
-        </h1>
-        <p className="text-xs sm:text-sm text-slate-500 mt-1">
-          Kiểm tra, phê duyệt hoặc từ chối các đề xuất bổ sung tồn kho từ toàn
-          chuỗi ({totalElements} phiếu)
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
+            Quản lý nhập hàng chi nhánh
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+            Kiểm tra, phê duyệt hoặc từ chối các đề xuất bổ sung tồn kho từ toàn
+            chuỗi ({totalElements} phiếu)
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={fetchRequests}
+          disabled={isLoading}
+          title="Làm mới danh sách"
+          className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white hover:bg-slate-100 disabled:opacity-60 text-slate-700 border border-slate-200 text-xs sm:text-sm font-semibold shadow-2xs transition cursor-pointer"
+        >
+          <ArrowPathIcon
+            className={`w-4 h-4 text-slate-600 ${
+              isLoading ? "animate-spin" : ""
+            }`}
+          />
+          <span>Làm mới</span>
+        </button>
       </div>
 
       <div className="bg-white p-4 rounded-lg border border-slate-200/80 shadow-2xs flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3.5">

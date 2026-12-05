@@ -1,64 +1,161 @@
 "use client";
 
-import { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  ArrowDownTrayIcon,
+  ChevronDownIcon,
+  DocumentTextIcon,
+  TableCellsIcon,
+} from "@heroicons/react/24/outline";
+import { TopBranchItem } from "@/src/services/admin/adminDashboardService";
 
-export default function DashboardHeader() {
-  const [filterPeriod, setFilterPeriod] = useState("month");
+export type DashboardPeriodKey = "TODAY" | "7_DAYS" | "MONTH" | "QUARTER";
 
-  const handleExportPDF = () => {
-    // 💥 [API CALL HERE]: Gọi API xuất file Báo cáo PDF/Excel
-    alert("Đang tải báo cáo tổng hợp...");
-  };
+interface DashboardHeaderProps {
+  periodKey: DashboardPeriodKey;
+  onPeriodChange: (key: DashboardPeriodKey) => void;
+  selectedMonth: string;
+  onMonthChange: (month: string) => void;
+  selectedBranchId: string;
+  branches: TopBranchItem[];
+  onBranchChange: (branchId: string) => void;
+  exportingFormat: string | null;
+  onExport: (format: "PDF" | "XLSX") => void;
+}
+
+const PERIOD_OPTIONS: { key: DashboardPeriodKey; label: string }[] = [
+  { key: "TODAY", label: "Hôm nay" },
+  { key: "7_DAYS", label: "7 ngày" },
+  { key: "MONTH", label: "Tháng này" },
+  { key: "QUARTER", label: "Quý này" },
+];
+
+export default function DashboardHeader({
+  periodKey,
+  onPeriodChange,
+  selectedMonth,
+  onMonthChange,
+  selectedBranchId,
+  branches,
+  onBranchChange,
+  exportingFormat,
+  onExport,
+}: DashboardHeaderProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(e.target as Node)
+      ) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
 
   return (
-    <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
-      <div>
+    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div className="min-w-0">
         <div className="flex items-center gap-2">
-          <h1 className="text-2xl font-black text-slate-900">
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
             Tổng quan hệ thống
           </h1>
-          <span className="bg-emerald-100 text-emerald-800 text-xs font-bold px-2 py-0.5 rounded-full">
-            Q4 Realtime
-          </span>
         </div>
-        <p className="text-xs text-slate-500 mt-1">
-          Báo cáo kinh doanh, doanh thu và chỉ số tăng trưởng toàn chuỗi 48 siêu
-          thị UrbanMart.
+        <p className="text-xs text-slate-500 mt-0.5 truncate">
+          Hiệu suất kinh doanh, doanh thu và vận hành toàn chuỗi UrbanMart.
         </p>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="bg-white p-1 rounded-lg border border-slate-200 flex text-xs font-medium text-slate-600 shadow-sm">
-          {["Hôm nay", "7 ngày qua", "Tháng này", "Quý 3"].map((item, idx) => (
-            <button
-              key={idx}
-              onClick={() => setFilterPeriod(item)}
-              className={`px-3 py-1.5 rounded-md transition-colors ${
-                filterPeriod === item
-                  ? "bg-slate-100 font-bold text-slate-900 shadow-xs"
-                  : "hover:text-slate-900"
-              }`}
-            >
-              {item}
-            </button>
-          ))}
+      <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200/60">
+          {PERIOD_OPTIONS.map((item) => {
+            const isActive = periodKey === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => onPeriodChange(item.key)}
+                className={`px-2.5 py-1 text-xs rounded-md transition-all cursor-pointer whitespace-nowrap ${
+                  isActive
+                    ? "bg-white text-slate-900 font-semibold shadow-2xs"
+                    : "text-slate-600 font-medium hover:text-slate-900"
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
         </div>
 
-        <select className="text-xs border border-slate-200 rounded-lg px-3 py-2 bg-white shadow-sm font-semibold">
-          <option>Tháng 10/2026</option>
-          <option>Tháng 09/2026</option>
-        </select>
+        <input
+          type="month"
+          value={selectedMonth}
+          onChange={(e) => onMonthChange(e.target.value)}
+          className="h-8 text-xs border border-slate-200/90 rounded-lg px-2.5 bg-white font-medium text-slate-700 hover:border-slate-300 focus:outline-none focus:border-slate-900 transition-colors cursor-pointer"
+        />
 
-        <button
-          onClick={handleExportPDF}
-          className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors shadow-sm"
-        >
-          📄 Xuất PDF/Excel
-        </button>
+        {branches.length > 0 && (
+          <select
+            value={selectedBranchId}
+            onChange={(e) => onBranchChange(e.target.value)}
+            className="h-8 text-xs border border-slate-200/90 rounded-lg px-2.5 bg-white font-medium text-slate-700 hover:border-slate-300 focus:outline-none focus:border-slate-900 transition-colors cursor-pointer max-w-41.25"
+          >
+            <option value="">Tất cả chi nhánh</option>
+            {branches.map((b) => (
+              <option key={b.branchId} value={b.branchId}>
+                {b.branchName}
+              </option>
+            ))}
+          </select>
+        )}
 
-        <button className="px-4 py-2 text-xs font-bold text-white bg-emerald-800 hover:bg-emerald-900 rounded-lg transition-colors shadow-sm">
-          📊 Tải báo cáo tổng hợp
-        </button>
+        <div className="relative" ref={dropdownRef}>
+          <button
+            type="button"
+            disabled={Boolean(exportingFormat)}
+            onClick={() => setMenuOpen((prev) => !prev)}
+            className="h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <ArrowDownTrayIcon className="w-3.5 h-3.5 text-slate-300" />
+            <span>
+              {exportingFormat
+                ? `Đang xuất ${exportingFormat}...`
+                : "Xuất báo cáo"}
+            </span>
+            <ChevronDownIcon className="w-3 h-3 text-slate-400" />
+          </button>
+
+          {menuOpen && (
+            <div className="absolute right-0 mt-1.5 w-44 bg-white rounded-xl border border-slate-200/90 shadow-lg py-1 z-30 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onExport("XLSX");
+                }}
+                className="w-full flex items-center gap-2 px-3 py-2 text-left text-slate-700 hover:bg-slate-50 font-medium cursor-pointer"
+              >
+                <TableCellsIcon className="w-4 h-4 text-emerald-600" />
+                <span>Tải file Excel (.xlsx)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onExport("PDF");
+                }}
+                className="w-full flex items-center gap-2 px-3 py-2 text-left text-slate-700 hover:bg-slate-50 font-medium cursor-pointer"
+              >
+                <DocumentTextIcon className="w-4 h-4 text-rose-500" />
+                <span>Tải file PDF (.pdf)</span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

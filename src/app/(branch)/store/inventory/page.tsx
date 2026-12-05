@@ -11,10 +11,13 @@ import {
 import { showToast } from "@/src/utils/toast";
 
 import InventoryHeader from "./components/InventoryHeader";
+import InventorySearchBar from "./components/InventorySearchBar";
 import InventoryCategoryList from "./components/InventoryCategoryList";
 import ReduceStockModal from "./components/ReduceStockModal";
 import CreateLotModal from "./components/CreateLotModal";
 import ManageLotsModal from "./components/ManageLotsModal";
+import DisposeExpiredModalButton from "./components/DisposeExpiredModalButton";
+import InventoryAlertModalButton from "../components/InventoryAlertModalButton";
 
 export default function BranchInventoryPage() {
   const [loading, setLoading] = useState<boolean>(true);
@@ -23,6 +26,9 @@ export default function BranchInventoryPage() {
   const [inventoryData, setInventoryData] =
     useState<InventoryByCategoriesData | null>(null);
   const [summaryData, setSummaryData] = useState<InventorySummary | null>(null);
+
+  const [isSearchingActive, setIsSearchingActive] = useState<boolean>(false);
+  const [searchRefreshTrigger, setSearchRefreshTrigger] = useState<number>(0);
 
   const [selectedProductForReduce, setSelectedProductForReduce] =
     useState<InventoryProduct | null>(null);
@@ -47,17 +53,8 @@ export default function BranchInventoryPage() {
         branchInventoryService.getInventorySummary(id),
       ]);
 
-      if (byCategoryRes?.data) {
-        setInventoryData(byCategoryRes.data);
-      } else {
-        setInventoryData(null);
-      }
-
-      if (summaryRes?.data) {
-        setSummaryData(summaryRes.data);
-      } else {
-        setSummaryData(null);
-      }
+      setInventoryData(byCategoryRes?.data ?? null);
+      setSummaryData(summaryRes?.data ?? null);
     } catch (error) {
       console.error("Lỗi khi tải dữ liệu tồn kho chi nhánh:", error);
       showToast.error("Không thể tải thông tin hàng tồn kho!");
@@ -90,6 +87,11 @@ export default function BranchInventoryPage() {
     }
   }, [fetchAllInventoryData]);
 
+  const handleDataChanged = () => {
+    fetchAllInventoryData(branchId);
+    setSearchRefreshTrigger((prev) => prev + 1);
+  };
+
   const handleReduceStock = (product: InventoryProduct) => {
     setSelectedProductForReduce(product);
     setIsReduceModalOpen(true);
@@ -107,10 +109,21 @@ export default function BranchInventoryPage() {
 
   return (
     <div className="p-4 sm:p-6 bg-slate-50 min-h-screen text-slate-800 space-y-6">
-      <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
           Quản lý hàng tồn kho
         </h1>
+
+        {branchId && (
+          <div className="flex flex-wrap items-center gap-2.5">
+            <DisposeExpiredModalButton
+              branchId={branchId}
+              refreshTrigger={searchRefreshTrigger}
+              onSuccess={handleDataChanged}
+            />
+            <InventoryAlertModalButton branchId={branchId} />
+          </div>
+        )}
       </div>
 
       {loading ? (
@@ -126,12 +139,23 @@ export default function BranchInventoryPage() {
             summaryData={summaryData}
           />
 
-          <InventoryCategoryList
-            categories={inventoryData?.categories || []}
+          <InventorySearchBar
+            branchId={branchId}
+            refreshTrigger={searchRefreshTrigger}
+            onSearchStateChange={setIsSearchingActive}
             onReduceStock={handleReduceStock}
             onAddLot={handleAddLot}
             onViewManageLots={handleViewManageLots}
           />
+
+          {!isSearchingActive && (
+            <InventoryCategoryList
+              categories={inventoryData?.categories || []}
+              onReduceStock={handleReduceStock}
+              onAddLot={handleAddLot}
+              onViewManageLots={handleViewManageLots}
+            />
+          )}
         </div>
       )}
 
@@ -140,7 +164,7 @@ export default function BranchInventoryPage() {
         product={selectedProductForReduce}
         isOpen={isReduceModalOpen}
         onClose={() => setIsReduceModalOpen(false)}
-        onSuccess={() => fetchAllInventoryData(branchId)}
+        onSuccess={handleDataChanged}
       />
 
       <CreateLotModal
@@ -148,7 +172,7 @@ export default function BranchInventoryPage() {
         product={selectedProductForCreateLot}
         isOpen={isCreateLotModalOpen}
         onClose={() => setIsCreateLotModalOpen(false)}
-        onSuccess={() => fetchAllInventoryData(branchId)}
+        onSuccess={handleDataChanged}
       />
 
       <ManageLotsModal
@@ -157,7 +181,7 @@ export default function BranchInventoryPage() {
         isOpen={isManageLotsModalOpen}
         onClose={() => {
           setIsManageLotsModalOpen(false);
-          fetchAllInventoryData(branchId);
+          handleDataChanged();
         }}
       />
     </div>

@@ -7,6 +7,7 @@ import { showToast } from "@/src/utils/toast";
 import { calculateHaversineDistance } from "@/src/utils/distance";
 import { CustomerVoucherItem } from "@/src/services/customer/voucherService";
 import { cartService } from "@/src/services/customer/cartService";
+import { BranchOpeningHours } from "@/src/services/customer/branchService";
 import { Address } from "@/src/app/(customer)/checkout/components/shipping/AddressSelector";
 import { BranchNearby } from "@/src/app/(customer)/checkout/components/shipping/BranchAndNoteSelector";
 import { CartItem } from "@/src/app/(customer)/checkout/components/order-summary/OrderSummarySection";
@@ -19,6 +20,56 @@ import {
 import { orderBadgeManager } from "@/src/utils/orderBadgeEvent";
 import { useCart } from "@/src/context/CartContext";
 import { useBranch } from "@/src/context/BranchContext";
+import { vnpayService } from "@/src/services/customer/vnpayService";
+
+const DAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
+
+type BranchResponseWithHours = BranchResponseItem & {
+  openingHours?: BranchOpeningHours;
+};
+
+function parseTimeToMinutes(timeStr: string): number | null {
+  const match = timeStr.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (Number.isNaN(hours) || Number.isNaN(minutes)) return null;
+  return hours * 60 + minutes;
+}
+
+function isNearOrOutsideClosingTime(
+  openingHours?: BranchOpeningHours | null,
+  bufferMinutes: number = 15,
+  now: Date = new Date(),
+): boolean {
+  if (!openingHours) return false;
+
+  const dayKey = DAY_KEYS[now.getDay()];
+  const schedule =
+    openingHours[dayKey] ||
+    openingHours.mon ||
+    openingHours.tue ||
+    openingHours.wed ||
+    openingHours.thu ||
+    openingHours.fri ||
+    openingHours.sat ||
+    openingHours.sun;
+
+  if (!schedule || !schedule.includes("-")) return false;
+
+  const [openStr, closeStr] = schedule.split("-");
+  const openMinutes = parseTimeToMinutes(openStr);
+  const closeMinutes = parseTimeToMinutes(closeStr);
+
+  if (openMinutes === null || closeMinutes === null) return false;
+
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+
+  return (
+    currentMinutes < openMinutes ||
+    currentMinutes >= closeMinutes - bufferMinutes
+  );
+}
 
 function calculateShippingFeeByPolicy(
   distanceKm: number,
@@ -62,6 +113,34 @@ export function useCheckout() {
 
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [nearbyBranches, setNearbyBranches] = useState<BranchNearby[]>([]);
+  const [branchHoursMap, setBranchHoursMap] = useState<
+    Record<string, BranchOpeningHours>
+  >(() => {
+    const initialMap: Record<string, BranchOpeningHours> = {};
+    const ctxHours = (
+      contextBranch as { openingHours?: BranchOpeningHours } | null
+    )?.openingHours;
+    if (contextBranch?.id && ctxHours) {
+      initialMap[contextBranch.id] = ctxHours;
+    }
+    if (typeof window !== "undefined") {
+      try {
+        const saved =
+          localStorage.getItem("currentBranch") ||
+          localStorage.getItem("selectedBranch");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed?.id && parsed?.openingHours) {
+            initialMap[parsed.id] = parsed.openingHours;
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return initialMap;
+  });
+
   const [cartItems, setCartItems] = useState<CartItem[]>(() => {
     if (isBuyNow && typeof window !== "undefined") {
       try {
@@ -292,11 +371,17 @@ export function useCheckout() {
         });
 
         const rawData = response.data?.data;
-        const branchList: BranchResponseItem[] =
+        const branchList: BranchResponseWithHours[] =
           rawData?.content || (Array.isArray(rawData) ? rawData : []);
 
         if (branchList.length > 0) {
+          const hoursLookup: Record<string, BranchOpeningHours> = {};
+
           const branchesWithDistance: BranchNearby[] = branchList.map((b) => {
+            if (b.openingHours) {
+              hoursLookup[b.id] = b.openingHours;
+            }
+
             let distance = 0;
             if (currentAddress?.lat && currentAddress?.lng && b.lat && b.lng) {
               distance = calculateHaversineDistance(
@@ -317,6 +402,8 @@ export function useCheckout() {
               distanceKm: distance,
             };
           });
+
+          setBranchHoursMap((prev) => ({ ...prev, ...hoursLookup }));
 
           branchesWithDistance.sort((a, b) => a.distanceKm - b.distanceKm);
           setNearbyBranches(branchesWithDistance);
@@ -355,6 +442,11 @@ export function useCheckout() {
   }, [selectedAddress, fetchAndCalculateBranches]);
 
   const activeBranchId = selectedBranch?.id;
+
+  const branchOpeningHours = useMemo(() => {
+    if (!activeBranchId) return null;
+    return branchHoursMap[activeBranchId] || null;
+  }, [activeBranchId, branchHoursMap]);
 
   useEffect(() => {
     if (!activeBranchId) return;
@@ -446,6 +538,11 @@ export function useCheckout() {
     return selectedVoucher.discountValue;
   }, [selectedVoucher, subTotal]);
 
+  const isNextDayProcessing = useMemo(
+    () => isNearOrOutsideClosingTime(branchOpeningHours, 15),
+    [branchOpeningHours],
+  );
+
   const handleApplyVoucher = (voucher: CustomerVoucherItem) => {
     setSelectedVoucher(voucher);
     localStorage.setItem("checkout_selected_voucher", JSON.stringify(voucher));
@@ -474,6 +571,7 @@ export function useCheckout() {
           : `req_${Date.now()}`,
       branchId: selectedBranch.id,
       deliveryType,
+      paymentMethod,
       promotionCode: selectedVoucher?.code || null,
       note: note || "",
     };
@@ -571,9 +669,7 @@ export function useCheckout() {
         }
       }
 
-      showToast.success("Đặt hàng thành công!");
       orderBadgeManager.setHasUnread();
-
       await refreshCart();
 
       if (isBuyNow) {
@@ -583,11 +679,44 @@ export function useCheckout() {
       }
       localStorage.removeItem("checkout_selected_voucher");
 
-      if (paymentMethod === "VNPAY" && orderData?.paymentUrl) {
-        window.location.href = orderData.paymentUrl;
-      } else {
+      const shouldProcessTomorrow = isNearOrOutsideClosingTime(
+        branchOpeningHours,
+        15,
+        new Date(),
+      );
+
+      if (paymentMethod === "VNPAY") {
+        const createdOrderId = orderData?.id || orderData?.orderId;
+        if (!createdOrderId) {
+          showToast.error("Không lấy được mã đơn hàng để thanh toán VNPAY!");
+          router.push("/");
+          return;
+        }
+
+        const vnpayRes = await vnpayService.createPayment({
+          orderId: String(createdOrderId),
+        });
+        const paymentUrl = vnpayRes?.data?.paymentUrl;
+
+        if (paymentUrl) {
+          if (shouldProcessTomorrow) {
+            showToast.info("Đơn hàng của bạn sẽ được xử lý sớm vào ngày mai.");
+          }
+          window.location.href = paymentUrl;
+          return;
+        }
+
+        showToast.error("Không tạo được liên kết thanh toán VNPAY!");
         router.push("/");
+        return;
       }
+
+      showToast.success(
+        shouldProcessTomorrow
+          ? "Đặt hàng thành công! Đơn hàng của bạn sẽ được xử lý sớm vào ngày mai."
+          : "Đặt hàng thành công!",
+      );
+      router.push("/");
     } catch (error: unknown) {
       console.error("Lỗi khi tạo đơn hàng:", error);
       let errorMessage = "Đặt hàng thất bại. Vui lòng thử lại!";
@@ -610,6 +739,8 @@ export function useCheckout() {
   return {
     addresses,
     nearbyBranches,
+    branchOpeningHours,
+    isNextDayProcessing,
     cartItems,
     loadingCart,
     loadingAddress,

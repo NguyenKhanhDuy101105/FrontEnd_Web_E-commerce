@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ArrowPathIcon,
   ClockIcon,
   PencilSquareIcon,
   WrenchScrewdriverIcon,
@@ -11,6 +12,7 @@ import { AdminBranchItem } from "@/src/services/admin/adminBranchService";
 interface BranchListTabProps {
   branches: AdminBranchItem[];
   loading: boolean;
+  restoringBranchId?: string | null;
   searchTerm: string;
   onSearchChange: (value: string) => void;
   onClearSearch?: () => void;
@@ -18,7 +20,16 @@ interface BranchListTabProps {
   onStatusFilterChange: (value: string) => void;
   onEditBranch: (branch: AdminBranchItem) => void;
   onDeleteBranch: (branch: AdminBranchItem) => void;
+  onRestoreBranch: (branch: AdminBranchItem) => void;
 }
+
+const MAX_SEARCH_LENGTH = 150;
+
+const sanitizeSearchInput = (raw: string): string =>
+  raw
+    .replace(/[\u0000-\u001F\u007F]/g, "")
+    .replace(/[<>"'`;\\]/g, "")
+    .slice(0, MAX_SEARCH_LENGTH);
 
 const DAY_LABELS: Record<string, string> = {
   mon: "T2",
@@ -71,6 +82,7 @@ const formatOpeningHoursSummary = (openingHours?: Record<string, string>) => {
 export default function BranchListTab({
   branches,
   loading,
+  restoringBranchId = null,
   searchTerm,
   onSearchChange,
   onClearSearch,
@@ -78,7 +90,13 @@ export default function BranchListTab({
   onStatusFilterChange,
   onEditBranch,
   onDeleteBranch,
+  onRestoreBranch,
 }: BranchListTabProps) {
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const cleanedValue = sanitizeSearchInput(e.target.value);
+    onSearchChange(cleanedValue);
+  };
+
   const handleClear = () => {
     if (onClearSearch) {
       onClearSearch();
@@ -95,18 +113,27 @@ export default function BranchListTab({
             type="text"
             placeholder="Tìm theo tên chi nhánh, địa chỉ..."
             value={searchTerm}
-            onChange={(e) => onSearchChange(e.target.value)}
-            className="w-full text-xs pl-3 pr-8 py-2 border border-slate-200 rounded-lg focus:outline-emerald-600"
+            onChange={handleInputChange}
+            maxLength={MAX_SEARCH_LENGTH}
+            autoComplete="off"
+            spellCheck={false}
+            aria-label="Tìm kiếm chi nhánh"
+            className="w-full text-xs pl-3 pr-20 py-2 border border-slate-200 rounded-lg focus:outline-emerald-600"
           />
           {searchTerm.length > 0 && (
-            <button
-              type="button"
-              onClick={handleClear}
-              title="Xóa tìm kiếm"
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition-colors cursor-pointer"
-            >
-              <XMarkIcon className="w-4 h-4" />
-            </button>
+            <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+              <span className="text-[10px] text-slate-400 font-mono select-none">
+                {searchTerm.length}/{MAX_SEARCH_LENGTH}
+              </span>
+              <button
+                type="button"
+                onClick={handleClear}
+                title="Xóa tìm kiếm"
+                className="p-0.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition-colors cursor-pointer"
+              >
+                <XMarkIcon className="w-4 h-4" />
+              </button>
+            </div>
           )}
         </div>
 
@@ -135,6 +162,7 @@ export default function BranchListTab({
         ) : (
           branches.map((item) => {
             const hoursInfo = formatOpeningHoursSummary(item.openingHours);
+            const isRestoring = restoringBranchId === item.id;
             return (
               <div key={item.id} className="py-3.5 space-y-2 text-xs">
                 <div className="flex items-start justify-between gap-2">
@@ -155,14 +183,28 @@ export default function BranchListTab({
                     >
                       <PencilSquareIcon className="w-4 h-4" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteBranch(item)}
-                      className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
-                      title="Bảo trì"
-                    >
-                      <WrenchScrewdriverIcon className="w-4 h-4" />
-                    </button>
+                    {item.status === "ACTIVE" ? (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteBranch(item)}
+                        className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
+                        title="Bảo trì"
+                      >
+                        <WrenchScrewdriverIcon className="w-4 h-4" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isRestoring}
+                        onClick={() => onRestoreBranch(item)}
+                        className="p-1.5 text-emerald-600 hover:bg-emerald-50 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+                        title="Khôi phục hoạt động"
+                      >
+                        <ArrowPathIcon
+                          className={`w-4 h-4 ${isRestoring ? "animate-spin" : ""}`}
+                        />
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -251,6 +293,7 @@ export default function BranchListTab({
             ) : (
               branches.map((item) => {
                 const hoursInfo = formatOpeningHoursSummary(item.openingHours);
+                const isRestoring = restoringBranchId === item.id;
                 return (
                   <tr
                     key={item.id}
@@ -325,14 +368,28 @@ export default function BranchListTab({
                         >
                           <PencilSquareIcon className="w-4 h-4" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteBranch(item)}
-                          className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
-                          title="Bảo trì"
-                        >
-                          <WrenchScrewdriverIcon className="w-4 h-4" />
-                        </button>
+                        {item.status === "ACTIVE" ? (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteBranch(item)}
+                            className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
+                            title="Bảo trì"
+                          >
+                            <WrenchScrewdriverIcon className="w-4 h-4" />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isRestoring}
+                            onClick={() => onRestoreBranch(item)}
+                            className="p-1.5 text-emerald-600 hover:bg-emerald-50 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+                            title="Khôi phục hoạt động"
+                          >
+                            <ArrowPathIcon
+                              className={`w-4 h-4 ${isRestoring ? "animate-spin" : ""}`}
+                            />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

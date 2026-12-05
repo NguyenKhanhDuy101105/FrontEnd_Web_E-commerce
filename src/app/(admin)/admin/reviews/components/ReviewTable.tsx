@@ -22,6 +22,12 @@ interface ReviewTableProps {
   onPageChange: (newPage: number) => void;
 }
 
+const formatShortOrderCode = (code?: string) => {
+  if (!code) return "";
+  if (code.length <= 12) return `#${code}`;
+  return `#${code.slice(0, 6)}...${code.slice(-4)}`;
+};
+
 export default function ReviewTable({
   reviews,
   loading,
@@ -38,7 +44,7 @@ export default function ReviewTable({
 }: ReviewTableProps) {
   const renderStars = (score: number) => {
     return (
-      <div className="flex items-center gap-0.5 text-amber-400">
+      <div className="flex items-center gap-0.5 text-amber-400 shrink-0">
         {[1, 2, 3, 4, 5].map((star) => (
           <StarIcon
             key={star}
@@ -52,17 +58,12 @@ export default function ReviewTable({
   };
 
   return (
-    <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6 space-y-6">
+    <div className="bg-white rounded-xl shadow-xs border border-slate-200/80 p-4 sm:p-6 space-y-5">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">
-            Quản lý đánh giá & phản hồi
-          </h1>
           <p className="text-xs text-slate-500 mt-1">
             Tổng số:{" "}
-            <span className="font-semibold text-slate-700">
-              {totalElements}
-            </span>{" "}
+            <span className="font-bold text-slate-700">{totalElements}</span>{" "}
             đánh giá
           </p>
         </div>
@@ -76,14 +77,14 @@ export default function ReviewTable({
             placeholder="Tìm theo nội dung, tên khách hàng..."
             value={keyword}
             onChange={(e) => onKeywordChange(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-emerald-500"
+            className="w-full pl-9 pr-4 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-emerald-600"
           />
         </div>
 
         <select
           value={type}
           onChange={(e) => onTypeChange(e.target.value as ReviewType)}
-          className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs text-slate-700 bg-white focus:outline-none focus:border-emerald-500"
+          className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs text-slate-700 bg-white focus:outline-none focus:border-emerald-600 cursor-pointer"
         >
           <option value="ALL">Tất cả loại đánh giá</option>
           <option value="ORDER">Đánh giá đơn hàng</option>
@@ -93,7 +94,7 @@ export default function ReviewTable({
         <select
           value={rating}
           onChange={(e) => onRatingChange(e.target.value)}
-          className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs text-slate-700 bg-white focus:outline-none focus:border-emerald-500"
+          className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs text-slate-700 bg-white focus:outline-none focus:border-emerald-600 cursor-pointer"
         >
           <option value="">Tất cả số sao</option>
           <option value="5">5 sao</option>
@@ -104,19 +105,27 @@ export default function ReviewTable({
         </select>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-slate-100">
-        <table className="w-full text-left text-xs text-slate-600">
-          <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-100">
+      {/* Bảng dữ liệu có min-w-max để không bao giờ bị ép bóp cột gây gãy chữ */}
+      <div className="overflow-x-auto rounded-xl border border-slate-200/80">
+        <table className="w-full min-w-max text-left text-xs text-slate-600 border-collapse">
+          <thead className="bg-slate-50/90 text-slate-700 font-bold border-b border-slate-200/80 uppercase text-[11px] tracking-wider">
             <tr>
-              <th className="p-3.5">Khách hàng</th>
-              <th className="p-3.5">Chi nhánh</th>
-              <th className="p-3.5">Loại</th>
-              <th className="p-3.5 text-center">Đánh giá</th>
-              <th className="p-3.5">Nội dung nhận xét</th>
-              <th className="p-3.5">Hình ảnh</th>
-              <th className="p-3.5 text-right">Ngày gửi</th>
+              <th className="py-3.5 px-4 whitespace-nowrap">Khách hàng</th>
+              <th className="py-3.5 px-4 whitespace-nowrap">Chi nhánh</th>
+              <th className="py-3.5 px-4 whitespace-nowrap text-center">
+                Loại
+              </th>
+              <th className="py-3.5 px-4 text-center whitespace-nowrap">
+                Đánh giá
+              </th>
+              <th className="py-3.5 px-4 min-w-60">Nội dung nhận xét</th>
+              <th className="py-3.5 px-4 whitespace-nowrap">Hình ảnh</th>
+              <th className="py-3.5 px-4 text-right whitespace-nowrap">
+                Ngày gửi
+              </th>
             </tr>
           </thead>
+
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
@@ -137,43 +146,50 @@ export default function ReviewTable({
               reviews.map((item) => (
                 <tr
                   key={item.id}
-                  className="hover:bg-slate-50/60 transition-colors"
+                  className="hover:bg-slate-50/70 transition-colors align-middle"
                 >
-                  <td className="p-3.5">
+                  <td className="py-3.5 px-4 whitespace-nowrap">
                     <span className="font-bold text-slate-900 block">
                       {item.customerName || "Khách hàng"}
                     </span>
                     {item.orderCode && (
-                      <span className="text-[10px] text-slate-400 font-mono">
-                        Đơn: #{item.orderCode}
+                      <span
+                        className="text-[11px] text-slate-400 font-mono block mt-0.5"
+                        title={`#${item.orderCode}`}
+                      >
+                        Đơn: {formatShortOrderCode(item.orderCode)}
                       </span>
                     )}
                   </td>
-                  <td className="p-3.5 font-medium text-slate-700">
+
+                  <td className="py-3.5 px-4 font-medium text-slate-700 whitespace-nowrap">
                     {item.branchName || "Chi nhánh"}
                   </td>
-                  <td className="p-3.5">
+
+                  <td className="py-3.5 px-4 whitespace-nowrap text-center">
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      className={`inline-flex items-center justify-center px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 ${
                         item.reviewType === "PRODUCT"
-                          ? "bg-purple-50 text-purple-700 border border-purple-100"
-                          : "bg-blue-50 text-blue-700 border border-blue-100"
+                          ? "bg-purple-50 text-purple-700 border border-purple-200/70"
+                          : "bg-blue-50 text-blue-700 border border-blue-200/70"
                       }`}
                     >
                       {item.reviewType === "PRODUCT" ? "Sản phẩm" : "Đơn hàng"}
                     </span>
                   </td>
-                  <td className="p-3.5">
+
+                  <td className="py-3.5 px-4 whitespace-nowrap">
                     <div className="flex flex-col items-center gap-0.5">
                       {renderStars(item.rating || item.serviceRating || 5)}
-                      <span className="text-[10px] text-slate-400 font-semibold">
+                      <span className="text-[10px] text-slate-500 font-semibold whitespace-nowrap">
                         {item.rating
                           ? `${item.rating}/5`
                           : `DV: ${item.serviceRating}★ | GH: ${item.deliveryRating}★`}
                       </span>
                     </div>
                   </td>
-                  <td className="p-3.5 max-w-xs">
+
+                  <td className="py-3.5 px-4 max-w-xs">
                     {item.targetName && (
                       <p
                         className="font-semibold text-slate-800 text-[11px] truncate"
@@ -183,25 +199,26 @@ export default function ReviewTable({
                       </p>
                     )}
                     <p
-                      className="text-slate-600 line-clamp-2 mt-0.5"
+                      className="text-slate-600 line-clamp-2 mt-0.5 leading-relaxed"
                       title={item.comment}
                     >
                       {item.comment || "Không có nội dung nhận xét."}
                     </p>
                   </td>
-                  <td className="p-3.5">
+
+                  <td className="py-3.5 px-4 whitespace-nowrap">
                     {item.images && item.images.length > 0 ? (
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         {item.images.slice(0, 3).map((img, idx) => (
                           <img
                             key={idx}
                             src={img}
                             alt="review"
-                            className="w-8 h-8 rounded-lg object-cover border border-slate-200"
+                            className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
                           />
                         ))}
                         {item.images.length > 3 && (
-                          <span className="text-[10px] font-bold text-slate-400">
+                          <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
                             +{item.images.length - 3}
                           </span>
                         )}
@@ -212,7 +229,8 @@ export default function ReviewTable({
                       </span>
                     )}
                   </td>
-                  <td className="p-3.5 text-right font-mono text-[11px] text-slate-500">
+
+                  <td className="py-3.5 px-4 text-right font-mono text-[11px] text-slate-500 whitespace-nowrap">
                     {item.createdAt
                       ? new Date(item.createdAt).toLocaleDateString("vi-VN")
                       : "—"}
@@ -225,22 +243,25 @@ export default function ReviewTable({
       </div>
 
       {totalPages > 1 && (
-        <div className="flex items-center justify-between pt-2">
+        <div className="flex items-center justify-between pt-2 border-t border-slate-100">
           <p className="text-xs text-slate-500">
-            Trang {page + 1} / {totalPages}
+            Trang <span className="font-bold text-slate-700">{page + 1}</span> /{" "}
+            {totalPages}
           </p>
           <div className="flex items-center gap-2">
             <button
+              type="button"
               disabled={page === 0}
               onClick={() => onPageChange(page - 1)}
-              className="px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-lg disabled:opacity-40 hover:bg-slate-50"
+              className="px-3.5 py-1.5 text-xs font-bold border border-slate-200 rounded-lg disabled:opacity-40 hover:bg-slate-50 cursor-pointer disabled:cursor-not-allowed transition"
             >
               Trước
             </button>
             <button
+              type="button"
               disabled={page >= totalPages - 1}
               onClick={() => onPageChange(page + 1)}
-              className="px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-lg disabled:opacity-40 hover:bg-slate-50"
+              className="px-3.5 py-1.5 text-xs font-bold border border-slate-200 rounded-lg disabled:opacity-40 hover:bg-slate-50 cursor-pointer disabled:cursor-not-allowed transition"
             >
               Sau
             </button>

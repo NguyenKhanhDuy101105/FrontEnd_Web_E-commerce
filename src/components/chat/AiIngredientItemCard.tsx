@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter, usePathname } from "next/navigation";
 import {
   ShoppingCartIcon,
@@ -15,10 +16,7 @@ import { useCart } from "@/src/context/CartContext";
 import { showToast } from "@/src/utils/toast";
 
 export interface AiIngredientProduct extends RecipeIngredientSuggestion {
-  productName?: string;
   productSlug?: string;
-  price?: number;
-  unit?: string;
 }
 
 interface AiIngredientItemCardProps {
@@ -41,6 +39,7 @@ export default function AiIngredientItemCard({
 
   const cartQuantity = getItemQuantity(ingredient.productId);
   const [isUpdating, setIsUpdating] = useState(false);
+  const [imgError, setImgError] = useState(false);
 
   const checkAuth = (): boolean => {
     if (typeof window === "undefined") return false;
@@ -55,10 +54,12 @@ export default function AiIngredientItemCard({
     return true;
   };
 
+  const isOutOfStock = ingredient.activeProduct === false;
+
   const handleAdd = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!checkAuth() || isUpdating) return;
+    if (!checkAuth() || isUpdating || isOutOfStock) return;
 
     setIsUpdating(true);
     try {
@@ -73,7 +74,7 @@ export default function AiIngredientItemCard({
   const handleIncrease = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!checkAuth() || isUpdating) return;
+    if (!checkAuth() || isUpdating || isOutOfStock) return;
 
     setIsUpdating(true);
     try {
@@ -97,6 +98,7 @@ export default function AiIngredientItemCard({
   };
 
   const displayName =
+    ingredient.name?.trim() ||
     ingredient.productName?.trim() ||
     (ingredient.note &&
     ingredient.note.trim() !== "" &&
@@ -104,8 +106,13 @@ export default function AiIngredientItemCard({
       ? ingredient.note
       : `${ingredient.productId.slice(0, 8)}`);
 
-  const groupLabel = GROUP_LABELS[ingredient.group] || ingredient.group;
+  const displayPrice = ingredient.basePrice ?? ingredient.price;
+  const isRequired = ingredient.required ?? ingredient.isRequired ?? false;
+  const groupLabel = ingredient.group
+    ? GROUP_LABELS[ingredient.group] || ingredient.group
+    : "";
   const productDetailHref = `/products/${ingredient.productSlug || ingredient.productId}`;
+  const hasValidImage = Boolean(ingredient.imageUrl) && !imgError;
 
   return (
     <div className="group flex items-center justify-between gap-2.5 bg-white rounded-xl border border-slate-200/80 p-2 hover:border-emerald-500 hover:shadow-xs transition-all">
@@ -113,8 +120,19 @@ export default function AiIngredientItemCard({
         href={productDetailHref}
         className="flex items-center gap-2.5 min-w-0 flex-1"
       >
-        <div className="w-9 h-9 rounded-lg bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-700 group-hover:bg-emerald-100 transition-colors shrink-0">
-          <CubeIcon className="w-4 h-4" />
+        <div className="relative w-11 h-11 rounded-lg bg-emerald-50/70 border border-slate-200/70 flex items-center justify-center text-emerald-700 overflow-hidden shrink-0">
+          {hasValidImage ? (
+            <Image
+              src={ingredient.imageUrl!}
+              alt={displayName}
+              fill
+              unoptimized
+              onError={() => setImgError(true)}
+              className="object-contain p-1 bg-white group-hover:scale-105 transition-transform"
+            />
+          ) : (
+            <CubeIcon className="w-5 h-5" />
+          )}
         </div>
 
         <div className="min-w-0 flex-1">
@@ -129,9 +147,9 @@ export default function AiIngredientItemCard({
           </div>
 
           <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-            {typeof ingredient.price === "number" && ingredient.price > 0 && (
+            {typeof displayPrice === "number" && displayPrice > 0 && (
               <span className="text-[11px] font-bold text-[#0d5c3a]">
-                {new Intl.NumberFormat("vi-VN").format(ingredient.price)}đ
+                {new Intl.NumberFormat("vi-VN").format(displayPrice)}đ
                 {ingredient.unit ? `/${ingredient.unit}` : ""}
               </span>
             )}
@@ -146,9 +164,15 @@ export default function AiIngredientItemCard({
               </span>
             )}
 
-            {ingredient.isRequired && (
+            {isRequired && (
               <span className="text-[9px] font-semibold text-rose-600 bg-rose-50 px-1.5 py-0.2 rounded">
                 Bắt buộc
+              </span>
+            )}
+
+            {isOutOfStock && (
+              <span className="text-[9px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.2 rounded">
+                Ngừng kinh doanh
               </span>
             )}
           </div>
@@ -172,7 +196,7 @@ export default function AiIngredientItemCard({
             </span>
             <button
               type="button"
-              disabled={isUpdating}
+              disabled={isUpdating || isOutOfStock}
               onClick={handleIncrease}
               className="w-5 h-5 flex items-center justify-center text-[#0d5c3a] hover:bg-emerald-100 rounded cursor-pointer disabled:opacity-50"
               title="Tăng số lượng"
@@ -183,10 +207,12 @@ export default function AiIngredientItemCard({
         ) : (
           <button
             type="button"
-            disabled={isUpdating}
+            disabled={isUpdating || isOutOfStock}
             onClick={handleAdd}
-            title="Thêm vào giỏ hàng"
-            className="p-1.5 rounded-lg border border-[#0d5c3a] text-[#0d5c3a] hover:bg-emerald-600 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+            title={
+              isOutOfStock ? "Sản phẩm ngừng kinh doanh" : "Thêm vào giỏ hàng"
+            }
+            className="p-1.5 rounded-lg border border-[#0d5c3a] text-[#0d5c3a] hover:bg-emerald-600 hover:text-white transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <ShoppingCartIcon className="w-3.5 h-3.5 stroke-2" />
           </button>

@@ -27,6 +27,7 @@ export interface OrderPayload {
   clientRequestId: string;
   branchId: string;
   deliveryType: "DELIVERY" | "PICKUP";
+  paymentMethod?: string;
   promotionCode: string | null;
   note: string;
   addressId?: string | null;

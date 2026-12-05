@@ -9,6 +9,7 @@ import adminAccountService, {
   CreateUserPayload,
   UpdateUserPayload,
 } from "@/src/services/admin/adminAccountService";
+import { adminBranchService } from "@/src/services/admin/adminBranchService";
 import { showToast } from "@/src/utils/toast";
 import UserTable from "./components/UserTable";
 import UserFormModal from "./components/UserFormModal";
@@ -22,9 +23,19 @@ const ROLE_TABS: { key: UserRole | "ALL"; label: string }[] = [
   { key: "ALL", label: "Tất cả" },
 ];
 
+const normalizeText = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase()
+    .trim();
+
 export default function AdminAccountManagementPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [restoringUserId, setRestoringUserId] = useState<string | null>(null);
 
   const [keyword, setKeyword] = useState<string>("");
   const [selectedRole, setSelectedRole] = useState<UserRole | "ALL">(
@@ -93,6 +104,102 @@ export default function AdminAccountManagementPage() {
     setIsDeleteModalOpen(true);
   };
 
+  const handleRestore = async (user: User) => {
+    setRestoringUserId(user.id);
+    try {
+      let targetUser = user as User & {
+        birthDate?: string;
+        gender?: string;
+        branchId?: string;
+        branch?: { id?: string };
+      };
+
+      if (user.role === "BRANCH" && !targetUser.branchId) {
+        const detailRes = await adminAccountService.getUserById(user.id);
+        if (detailRes.status === "success" && detailRes.data) {
+          targetUser = {
+            ...targetUser,
+            ...(detailRes.data as typeof targetUser),
+          };
+        }
+      }
+
+      let resolvedBranchId =
+        targetUser.branchId || targetUser.branch?.id || undefined;
+
+      if (user.role === "BRANCH" && !resolvedBranchId) {
+        const branchesRes = await adminBranchService.getBranches({
+          page: 0,
+          size: 100,
+        });
+        const branchList = branchesRes.data?.content || [];
+
+        const matchedByAccount = branchList.find(
+          (b) => b.accountId === user.id,
+        );
+
+        const normalizedFullName = normalizeText(targetUser.fullName || "");
+        const matchedByNameOrPhone = branchList.find((b) => {
+          const normalizedBranchName = normalizeText(b.name || "");
+          const shortBranchName = normalizedBranchName
+            .replace(/^(sieu thi|chi nhanh|kho tong|urbanmart)\s+/g, "")
+            .trim();
+
+          return (
+            (b.phone && targetUser.phone && b.phone === targetUser.phone) ||
+            (normalizedBranchName &&
+              normalizedFullName.includes(normalizedBranchName)) ||
+            (shortBranchName.length >= 3 &&
+              normalizedFullName.includes(shortBranchName))
+          );
+        });
+
+        resolvedBranchId =
+          matchedByAccount?.id || matchedByNameOrPhone?.id || undefined;
+      }
+
+      if (user.role === "BRANCH" && !resolvedBranchId) {
+        showToast.error(
+          "Không tự xác định được chi nhánh. Vui lòng chọn chi nhánh trong biểu mẫu bên dưới!",
+        );
+        setEditingUser({
+          ...targetUser,
+          status: "ACTIVE",
+        });
+        setIsFormModalOpen(true);
+        return;
+      }
+
+      const payload: UpdateUserPayload = {
+        fullName: targetUser.fullName,
+        phone: targetUser.phone,
+        email: targetUser.email,
+        role: targetUser.role,
+        status: "ACTIVE",
+        ...(targetUser.birthDate && {
+          birthDate: targetUser.birthDate,
+        }),
+        ...(targetUser.gender && {
+          gender: targetUser.gender,
+        }),
+        ...(resolvedBranchId && {
+          branchId: resolvedBranchId,
+        }),
+      };
+
+      const res = await adminAccountService.updateUser(user.id, payload);
+      if (res.status === "success") {
+        showToast.success(`Đã kích hoạt lại tài khoản ${user.fullName}!`);
+        fetchUsers();
+      }
+    } catch (error) {
+      console.error("Lỗi khi khôi phục tài khoản:", error);
+      showToast.error("Khôi phục tài khoản thất bại!");
+    } finally {
+      setRestoringUserId(null);
+    }
+  };
+
   const handleFormSubmit = async (
     payload: CreateUserPayload | UpdateUserPayload,
   ) => {
@@ -126,12 +233,12 @@ export default function AdminAccountManagementPage() {
     try {
       const res = await adminAccountService.deleteUser(userId);
       if (res.status === "success") {
-        showToast.success("Xóa tài khoản thành công!");
+        showToast.success("Tạm khóa tài khoản thành công!");
         fetchUsers();
       }
     } catch (error) {
-      console.error("Lỗi khi xóa tài khoản:", error);
-      showToast.error("Xóa tài khoản thất bại!");
+      console.error("Lỗi khi tạm khóa tài khoản:", error);
+      showToast.error("Tạm khóa tài khoản thất bại!");
       throw error;
     }
   };
@@ -208,8 +315,10 @@ export default function AdminAccountManagementPage() {
       <UserTable
         users={users}
         loading={loading}
+        restoringUserId={restoringUserId}
         onEdit={handleEdit}
         onDelete={handleDelete}
+        onRestore={handleRestore}
       />
 
       {totalPages > 1 && (

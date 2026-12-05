@@ -90,26 +90,42 @@ export default function AdminRecipesPage() {
     if (deletingRecipe) {
       try {
         await adminRecipeService.deleteRecipe(deletingRecipe.id);
+        showToast.success(
+          `Đã xóa công thức "${deletingRecipe.name}" thành công!`,
+        );
         await syncAiRecipes();
         await fetchRecipes();
       } catch (error) {
         console.error("Lỗi xóa công thức món ăn:", error);
+        showToast.error("Xóa công thức món ăn thất bại!");
       }
     }
   };
 
   const handleSubmitModal = async (payload: RecipePayload) => {
-    if (editingRecipe) {
-      await adminRecipeService.updateRecipe(editingRecipe.id, payload);
-    } else {
-      await adminRecipeService.createRecipe(payload);
+    try {
+      if (editingRecipe) {
+        await adminRecipeService.updateRecipe(editingRecipe.id, payload);
+        showToast.success("Cập nhật công thức món ăn thành công!");
+      } else {
+        await adminRecipeService.createRecipe(payload);
+        showToast.success("Tạo công thức món ăn mới thành công!");
+      }
+      await syncAiRecipes();
+      await fetchRecipes();
+    } catch (error) {
+      console.error("Lỗi lưu công thức món ăn:", error);
+      showToast.error(
+        editingRecipe
+          ? "Cập nhật công thức món ăn thất bại!"
+          : "Tạo công thức món ăn mới thất bại!",
+      );
+      throw error;
     }
-    await syncAiRecipes();
-    await fetchRecipes();
   };
 
   return (
-    <div className="p-6 max-w-400 mx-auto">
+    <div className="p-6 bg-slate-50 min-h-screen text-slate-800 space-y-6">
       <RecipeTable
         recipes={recipes}
         loading={loading}
@@ -132,6 +148,7 @@ export default function AdminRecipesPage() {
           setPage(0);
         }}
         onPageChange={(newPage) => setPage(newPage)}
+        onRefresh={fetchRecipes}
         onOpenCreateModal={handleOpenCreateModal}
         onOpenEditModal={handleOpenEditModal}
         onDeleteRecipe={handleOpenDeleteModal}

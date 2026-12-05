@@ -1,13 +1,17 @@
 "use client";
 
 import React from "react";
-import {
-  QrCodeIcon,
-  PrinterIcon,
-  ArrowDownTrayIcon,
-} from "@heroicons/react/24/outline";
+import { ArrowPathIcon } from "@heroicons/react/24/outline";
 
-export default function BranchHeader() {
+interface BranchHeaderProps {
+  onRefresh?: () => void;
+  isRefreshing?: boolean;
+}
+
+export default function BranchHeader({
+  onRefresh,
+  isRefreshing = false,
+}: BranchHeaderProps) {
   return (
     <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2">
       <div>
@@ -19,26 +23,17 @@ export default function BranchHeader() {
       <div className="flex items-center gap-2.5 shrink-0">
         <button
           type="button"
-          className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg transition flex items-center gap-2 cursor-pointer"
+          onClick={onRefresh}
+          disabled={isRefreshing}
+          title="Làm mới danh sách đơn hàng"
+          className="px-3.5 py-2 bg-white hover:bg-slate-100 disabled:opacity-60 text-slate-700 border border-slate-200 text-xs sm:text-sm font-semibold rounded-lg shadow-2xs transition flex items-center gap-1.5 cursor-pointer"
         >
-          <QrCodeIcon className="w-4 h-4 text-slate-600" />
-          <span>Quét mã vạch (F2)</span>
-        </button>
-
-        <button
-          type="button"
-          className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg transition flex items-center gap-2 cursor-pointer"
-        >
-          <PrinterIcon className="w-4 h-4 text-slate-600" />
-          <span>In danh sách nhặt</span>
-        </button>
-
-        <button
-          type="button"
-          className="px-3.5 py-2 bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold rounded-lg transition shadow-xs flex items-center gap-2 cursor-pointer"
-        >
-          <ArrowDownTrayIcon className="w-4 h-4" />
-          <span>Xuất báo cáo Excel</span>
+          <ArrowPathIcon
+            className={`w-4 h-4 text-slate-600 ${
+              isRefreshing ? "animate-spin" : ""
+            }`}
+          />
+          <span>Làm mới</span>
         </button>
       </div>
     </div>

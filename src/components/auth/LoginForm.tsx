@@ -128,7 +128,7 @@ export default function LoginForm() {
       showToast.success("Đăng nhập thành công!");
       switch (normalizedRole) {
         case "ADMIN":
-          targetPath = "/admin";
+          targetPath = "/admin/dashboard";
           break;
         case "CUSTOMER":
         default:

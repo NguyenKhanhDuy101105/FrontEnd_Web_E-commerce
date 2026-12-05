@@ -9,6 +9,7 @@ import {
   TrashIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  ArrowPathIcon,
 } from "@heroicons/react/24/outline";
 import {
   RecipeItem,
@@ -29,6 +30,7 @@ interface RecipeTableProps {
   onCategoryChange: (val: string) => void;
   onActiveChange: (val: string) => void;
   onPageChange: (newPage: number) => void;
+  onRefresh?: () => void;
   onOpenCreateModal: () => void;
   onOpenEditModal: (recipe: RecipeItem) => void;
   onDeleteRecipe: (id: string, name: string) => void;
@@ -62,6 +64,7 @@ export default function RecipeTable({
   onCategoryChange,
   onActiveChange,
   onPageChange,
+  onRefresh,
   onOpenCreateModal,
   onOpenEditModal,
   onDeleteRecipe,
@@ -88,14 +91,34 @@ export default function RecipeTable({
             công thức
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onOpenCreateModal}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-medium rounded-xl transition-all shadow-sm shadow-emerald-200 cursor-pointer text-sm"
-        >
-          <PlusIcon className="w-5 h-5" />
-          Tạo công thức mới
-        </button>
+
+        <div className="flex items-center gap-2.5 self-start md:self-auto">
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={loading}
+              title="Làm mới danh sách"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-700 border border-slate-200 font-semibold rounded-xl transition-all shadow-2xs cursor-pointer text-sm"
+            >
+              <ArrowPathIcon
+                className={`w-4 h-4 text-slate-600 ${
+                  loading ? "animate-spin" : ""
+                }`}
+              />
+              <span>Làm mới</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onOpenCreateModal}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-medium rounded-xl transition-all shadow-sm shadow-emerald-200 cursor-pointer text-sm"
+          >
+            <PlusIcon className="w-5 h-5" />
+            Tạo công thức mới
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">

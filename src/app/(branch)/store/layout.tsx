@@ -11,7 +11,6 @@ import {
   SparklesIcon,
   ReceiptPercentIcon,
   StarIcon,
-  Cog6ToothIcon,
   Bars3Icon,
   ArrowPathIcon,
 } from "@heroicons/react/24/outline";
@@ -211,11 +210,6 @@ export default function BranchPortalLayout({
     },
     { name: "POS & Đổi trả", href: "/store/pos", icon: ReceiptPercentIcon },
     { name: "Đánh giá chi nhánh", href: "/store/reviews", icon: StarIcon },
-    {
-      name: "Cài đặt & Tài khoản",
-      href: "/store/settings",
-      icon: Cog6ToothIcon,
-    },
   ];
 
   const handleLogout = () => {

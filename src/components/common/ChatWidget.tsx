@@ -111,33 +111,40 @@ export default function ChatWidget() {
   const [chatMode, setChatMode] = useState<"ai" | "staff">("ai");
   const [inputMessage, setInputMessage] = useState<string>("");
   const [isAiLoading, setIsAiLoading] = useState<boolean>(false);
+  const [isHydrated, setIsHydrated] = useState<boolean>(false);
 
-  const [aiSessionId, setAiSessionId] = useState<string>(() =>
-    chatStorage.getOrCreateSessionId("ai"),
-  );
-  const [staffSessionId, setStaffSessionId] = useState<string>(() =>
-    chatStorage.getOrCreateSessionId("staff"),
-  );
+  // Khởi tạo giá trị tĩnh đồng nhất giữa Server và Client để tránh lỗi Hydration
+  const [aiSessionId, setAiSessionId] = useState<string>("");
+  const [staffSessionId, setStaffSessionId] = useState<string>("");
 
-  const [aiMessages, setAiMessages] = useState<Message[]>(() =>
-    chatStorage.getMessages("ai", INITIAL_AI_MESSAGES),
-  );
-  const [staffMessages, setStaffMessages] = useState<Message[]>(() =>
-    chatStorage.getMessages("staff", INITIAL_STAFF_MESSAGES),
+  const [aiMessages, setAiMessages] = useState<Message[]>(INITIAL_AI_MESSAGES);
+  const [staffMessages, setStaffMessages] = useState<Message[]>(
+    INITIAL_STAFF_MESSAGES,
   );
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const msgCounterRef = useRef<number>(100);
 
-  // Tự động lưu tin nhắn AI mỗi khi có tin nhắn mới
+  // Đồng bộ dữ liệu từ localStorage sau khi Client đã hydrate xong
   useEffect(() => {
-    chatStorage.saveMessages("ai", aiMessages);
-  }, [aiMessages]);
+    setAiSessionId(chatStorage.getOrCreateSessionId("ai"));
+    setStaffSessionId(chatStorage.getOrCreateSessionId("staff"));
+    setAiMessages(chatStorage.getMessages("ai", INITIAL_AI_MESSAGES));
+    setStaffMessages(chatStorage.getMessages("staff", INITIAL_STAFF_MESSAGES));
+    setIsHydrated(true);
+  }, []);
 
-  // Tự động lưu tin nhắn nhân viên mỗi khi có tin nhắn mới
+  // Tự động lưu tin nhắn AI mỗi khi có tin nhắn mới (chỉ chạy sau khi hydrate)
   useEffect(() => {
+    if (!isHydrated) return;
+    chatStorage.saveMessages("ai", aiMessages);
+  }, [aiMessages, isHydrated]);
+
+  // Tự động lưu tin nhắn nhân viên mỗi khi có tin nhắn mới (chỉ chạy sau khi hydrate)
+  useEffect(() => {
+    if (!isHydrated) return;
     chatStorage.saveMessages("staff", staffMessages);
-  }, [staffMessages]);
+  }, [staffMessages, isHydrated]);
 
   const generateMessageId = (prefix: string) => {
     msgCounterRef.current += 1;

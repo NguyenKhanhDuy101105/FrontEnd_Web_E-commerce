@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { PlusIcon } from "@heroicons/react/24/outline";
+import { PlusIcon, ArrowPathIcon } from "@heroicons/react/24/outline";
 import { useBranch } from "@/src/context/BranchContext";
 import branchInventoryService, {
   InventoryRequest,
@@ -122,6 +122,14 @@ export default function ImportRequestsPage() {
     }
   }, [branchId]);
 
+  const handleRefresh = async () => {
+    if (isLoading) return;
+    await fetchRequests();
+    if (branchProducts.length > 0) {
+      fetchBranchProducts();
+    }
+  };
+
   const handleOpenCreateModal = () => {
     setIsCreateModalOpen(true);
     if (branchProducts.length === 0) {
@@ -217,18 +225,35 @@ export default function ImportRequestsPage() {
             <span className="font-semibold text-emerald-700">
               {selectedBranch?.name || branchId}
             </span>{" "}
-            - Tổng cộng {totalElements} phiếu yêu cầu
+            • Tổng cộng {totalElements} phiếu yêu cầu
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenCreateModal}
-          className="self-start sm:self-auto inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-green-700 hover:bg-green-800 text-white text-xs sm:text-sm font-bold shadow-xs transition cursor-pointer"
-        >
-          <PlusIcon className="w-4 h-4 stroke-2" />
-          <span>Tạo yêu cầu nhập hàng</span>
-        </button>
+        <div className="flex items-center gap-2.5 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={isLoading}
+            title="Làm mới danh sách"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white hover:bg-slate-100 disabled:opacity-60 text-slate-700 border border-slate-200 text-xs sm:text-sm font-semibold shadow-2xs transition cursor-pointer"
+          >
+            <ArrowPathIcon
+              className={`w-4 h-4 text-slate-600 ${
+                isLoading ? "animate-spin" : ""
+              }`}
+            />
+            <span>Làm mới</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenCreateModal}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-green-700 hover:bg-green-800 text-white text-xs sm:text-sm font-bold shadow-xs transition cursor-pointer"
+          >
+            <PlusIcon className="w-4 h-4 stroke-2" />
+            <span>Tạo yêu cầu nhập hàng</span>
+          </button>
+        </div>
       </div>
 
       <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs">
