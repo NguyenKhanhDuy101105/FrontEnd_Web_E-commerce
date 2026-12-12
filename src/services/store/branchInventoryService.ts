@@ -102,6 +102,7 @@ export interface CreateLotPayload {
   stockRequestItemId?: string;
   expiryDate: string;
 }
+
 export interface UpdateLotPayload {
   expiryDate: string;
 }
@@ -199,6 +200,34 @@ export interface SearchBranchInventoryParams {
   keyword: string;
   page?: number;
   size?: number;
+}
+
+export interface RestockSuggestionItem {
+  productId: string;
+  productName: string;
+  sku: string;
+  unit: string;
+  soldLast30Days: number;
+  averageDailySales: number;
+  stockQuantity: number;
+  reservedQuantity: number;
+  expiredQuantity: number;
+  availableStock: number;
+  inboundApprovedQuantity: number;
+  minStockLevel: number;
+  targetStock: number;
+  suggestedQuantity: number;
+  confidence: "HIGH" | "MEDIUM" | "LOW" | string;
+  aiRank: number;
+  reason: string;
+}
+
+export interface RestockSuggestionsData {
+  branchId: string;
+  generatedAt: string;
+  salesWindowDays: number;
+  targetCoverageDays: number;
+  suggestions: RestockSuggestionItem[];
 }
 
 export const branchInventoryService = {
@@ -332,6 +361,15 @@ export const branchInventoryService = {
         size: params.size ?? 20,
       },
     });
+    return response.data;
+  },
+
+  getRestockSuggestions: async (
+    branchId: string,
+  ): Promise<ApiResponse<RestockSuggestionsData>> => {
+    const response = await axiosClient.get<ApiResponse<RestockSuggestionsData>>(
+      `/api/branches/${branchId}/inventory/restock-suggestions`,
+    );
     return response.data;
   },
 };

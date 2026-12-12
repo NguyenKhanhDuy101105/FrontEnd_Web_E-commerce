@@ -101,6 +101,16 @@ export default function CartPage() {
     }
   }, [branchId, cartItems, isLoading, outOfStockAtBranchMap]);
 
+  const hasPendingBranchSync = useMemo(() => {
+    if (!branchId || isLoading || cartItems.length === 0) return false;
+    const hasMismatch = cartItems.some(
+      (item) =>
+        (item.branchId && item.branchId !== branchId) ||
+        Boolean(outOfStockAtBranchMap[item.productId]),
+    );
+    return hasMismatch && lastSyncedBranchRef.current !== branchId;
+  }, [branchId, isLoading, cartItems, outOfStockAtBranchMap]);
+
   useEffect(() => {
     if (!branchId || isLoading || cartItems.length === 0) return;
     if (isSyncRunningRef.current) return;
@@ -185,7 +195,6 @@ export default function CartPage() {
                 `Xin lỗi, sản phẩm "${item.productName}" tại ${targetBranchName} chỉ còn ${resolvedQty} sản phẩm. Số lượng đã được điều chỉnh về ${resolvedQty}.`,
               );
             } else {
-              // Giữ nguyên sản phẩm trong giỏ, không xóa về 0 để khôi phục khi quay lại chi nhánh cũ
               nextOutOfStockMap[item.productId] = true;
               showToast.error(
                 `Xin lỗi, sản phẩm "${item.productName}" hiện đã hết hàng tại ${targetBranchName}.`,
@@ -220,10 +229,13 @@ export default function CartPage() {
   }, [cartItems, outOfStockAtBranchMap]);
 
   const availableItems = useMemo(() => {
-    return effectiveCartItems.filter(
-      (item) => typeof item.stock !== "number" || item.stock > 0,
-    );
-  }, [effectiveCartItems]);
+    return effectiveCartItems.filter((item) => {
+      if (branchId && item.branchId && item.branchId !== branchId) {
+        return false;
+      }
+      return typeof item.stock !== "number" || item.stock > 0;
+    });
+  }, [effectiveCartItems, branchId]);
 
   const effectiveSelectedItemIds = useMemo(() => {
     if (availableItems.length === 0) return [];
@@ -487,7 +499,7 @@ export default function CartPage() {
                   <h1 className="text-lg sm:text-2xl font-bold text-slate-900">
                     Giỏ hàng ({totalQuantity})
                   </h1>
-                  {isSyncingBranch && (
+                  {(isSyncingBranch || hasPendingBranchSync) && (
                     <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
                       <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" />
                       Đang đồng bộ tồn kho...
@@ -580,7 +592,11 @@ export default function CartPage() {
                   <label className="flex items-center space-x-2 font-bold text-slate-800 cursor-pointer select-none">
                     <input
                       type="checkbox"
-                      disabled={availableItems.length === 0 || isSyncingBranch}
+                      disabled={
+                        availableItems.length === 0 ||
+                        isSyncingBranch ||
+                        hasPendingBranchSync
+                      }
                       checked={isAllSelected}
                       onChange={handleToggleSelectAll}
                       className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500 cursor-pointer disabled:opacity-40"
@@ -609,7 +625,9 @@ export default function CartPage() {
                       )}
                       onToggleSelect={() => handleToggleSelectItem(item.itemId)}
                       isUpdating={
-                        updatingItemId === item.itemId || isSyncingBranch
+                        updatingItemId === item.itemId ||
+                        isSyncingBranch ||
+                        hasPendingBranchSync
                       }
                       onUpdateQuantity={handleUpdateQuantity}
                       onRemoveItem={handleRemoveItem}
@@ -623,6 +641,7 @@ export default function CartPage() {
               <CartSummarySidebar
                 totalAmount={selectedTotalAmount}
                 selectedCount={effectiveSelectedItemIds.length}
+                isSyncing={isLoading || isSyncingBranch || hasPendingBranchSync}
                 onCheckout={handleGoToCheckout}
               />
             </div>

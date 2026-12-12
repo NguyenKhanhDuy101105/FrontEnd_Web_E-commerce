@@ -59,6 +59,12 @@ export interface ChatSuggestedProduct {
   unit: string;
   availableQuantity: number;
   inStock: boolean;
+  badgeText?: string | null;
+}
+
+export interface ChatComparisonTable {
+  headers: string[];
+  rows: string[][];
 }
 
 export interface ChatSuggestedVoucher {
@@ -75,6 +81,17 @@ export interface ChatSuggestedVoucher {
   applicableCategoryIds: string[];
 }
 
+export interface ChatSuggestedOrder {
+  orderId: string;
+  orderCode: string;
+  status: string;
+  statusLabel: string;
+  totalAmount: number;
+  itemCount: number;
+  estimatedDelivery?: string | null;
+  createdAt: string;
+}
+
 export interface SendChatMessageData {
   messageId: string;
   sessionId: string;
@@ -82,11 +99,30 @@ export interface SendChatMessageData {
   sender: string;
   senderName: string;
   replyText: string;
-  type: string;
+  type:
+    | "PRODUCT_LIST"
+    | "RECIPE_LIST"
+    | "PRODUCT_COMPARISON"
+    | "VOUCHER_LIST"
+    | "ORDER_STATUS"
+    | "BRANCH_POLICY"
+    | "TEXT"
+    | string;
   suggestedProducts: ChatSuggestedProduct[];
+  suggestedRecipes?: RecipeSuggestionItem[];
+  comparisonTable?: ChatComparisonTable | null;
   suggestedVouchers: ChatSuggestedVoucher[];
+  suggestedOrders?: ChatSuggestedOrder[];
   quickReplies: string[];
   timestamp: string;
+}
+
+export interface ChatSessionItem {
+  sessionId: string;
+  branchId: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ApiResponse<T> {
@@ -129,9 +165,34 @@ export const aiService = {
       message: payload.message,
     };
 
+    if (payload.context) {
+      cleanPayload.context = payload.context;
+    }
+
+    if (payload.attachments && payload.attachments.length > 0) {
+      cleanPayload.attachments = payload.attachments;
+    }
+
     const response = await axiosClient.post<ApiResponse<SendChatMessageData>>(
       "/api/chat/send-message",
       cleanPayload,
+    );
+    return response.data;
+  },
+
+  getSessions: async (): Promise<ApiResponse<ChatSessionItem[]>> => {
+    const response =
+      await axiosClient.get<ApiResponse<ChatSessionItem[]>>(
+        "/api/chat/sessions",
+      );
+    return response.data;
+  },
+
+  getSessionMessages: async (
+    sessionId: string,
+  ): Promise<ApiResponse<SendChatMessageData[]>> => {
+    const response = await axiosClient.get<ApiResponse<SendChatMessageData[]>>(
+      `/api/chat/sessions/${sessionId}/messages`,
     );
     return response.data;
   },

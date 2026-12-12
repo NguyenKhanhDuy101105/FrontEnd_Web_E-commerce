@@ -14,13 +14,33 @@ export interface UserInfo {
   role: string;
   status: string;
   createdAt: string;
-  gender: string;
-  birthDate: string;
+  gender?: string;
+  birthDate?: string;
 }
 
 export interface LoginData {
   accessToken: string;
   user: UserInfo;
+}
+
+export interface GoogleAuthRequest {
+  idToken: string;
+}
+
+export interface GoogleAuthData {
+  action: string;
+  onboardingToken?: string;
+  email?: string;
+  fullName?: string;
+  accessToken?: string;
+  user?: UserInfo;
+}
+
+export interface CompleteGoogleProfileRequest {
+  onboardingToken: string;
+  phone: string;
+  birthDate: string;
+  gender: string;
 }
 
 export interface RegisterRequest {
@@ -89,6 +109,39 @@ export const authService = {
   login: async (data: LoginRequest): Promise<ApiResponse<LoginData>> => {
     const response = await axiosClient.post<ApiResponse<LoginData>>(
       "/api/auth/login",
+      data,
+    );
+    return response.data;
+  },
+
+  // POST: /api/auth/google - Đăng nhập / Đăng ký bằng Google
+  loginWithGoogle: async (
+    data: GoogleAuthRequest,
+  ): Promise<ApiResponse<GoogleAuthData>> => {
+    const response = await axiosClient.post<ApiResponse<GoogleAuthData>>(
+      "/api/auth/google",
+      data,
+    );
+    return response.data;
+  },
+
+  // POST: /api/auth/google/profile/complete - Hoàn tất hồ sơ khi đăng nhập Google lần đầu
+  completeGoogleProfile: async (
+    data: CompleteGoogleProfileRequest,
+  ): Promise<ApiResponse<LoginData>> => {
+    const response = await axiosClient.post<ApiResponse<LoginData>>(
+      "/api/auth/google/profile/complete",
+      data,
+    );
+    return response.data;
+  },
+
+  // POST: /api/auth/google/link - Liên kết tài khoản hiện tại với Google
+  linkGoogleAccount: async (
+    data: GoogleAuthRequest,
+  ): Promise<ApiResponse<string | null>> => {
+    const response = await axiosClient.post<ApiResponse<string | null>>(
+      "/api/auth/google/link",
       data,
     );
     return response.data;

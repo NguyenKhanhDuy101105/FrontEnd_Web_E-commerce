@@ -46,6 +46,10 @@ export interface GetCustomerVouchersParams {
 export interface ApplyVoucherRequest {
   code: string;
   branchId: string;
+  deliveryType?: "DELIVERY" | "PICKUP";
+  addressId?: string;
+  shippingLat?: number;
+  shippingLng?: number;
 }
 
 export interface ApplyVoucherResponseData {

@@ -46,10 +46,11 @@ export interface RecipeItem {
   imageUrl: string;
   categoryMonAn: CategoryMonAn;
   categoryLabel: string;
-  isActive: boolean;
-  createdAt: string;
-  updatedAt: string;
-  ingredients: RecipeIngredient[];
+  isActive?: boolean;
+  totalIngredients?: number;
+  createdAt?: string;
+  updatedAt?: string;
+  ingredients?: RecipeIngredient[];
 }
 
 export interface AdminRecipeListResponse {

@@ -1,17 +1,9 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { motion } from "framer-motion";
-import { useForm } from "react-hook-form";
-import { yupResolver } from "@hookform/resolvers/yup";
-import * as yup from "yup";
-import axios from "axios";
-import Cookies from "js-cookie";
-import { useGoogleLogin } from "@react-oauth/google";
-import { authService } from "@/src/services/customer/authService";
-import { branchService } from "@/src/services/store/branchService";
+import { GoogleLogin } from "@react-oauth/google";
 import {
   PhoneIcon,
   LockClosedIcon,
@@ -19,185 +11,37 @@ import {
   EyeSlashIcon,
   ArrowRightIcon,
   ArrowPathIcon,
+  XMarkIcon,
 } from "@heroicons/react/24/outline";
-import { showToast } from "@/src/utils/toast";
 import LoadingSpinner from "@/src/components/common/LoadingSpinner";
-
-const loginSchema = yup.object().shape({
-  phone: yup
-    .string()
-    .required("Vui lòng nhập số điện thoại")
-    .matches(/(84|0[3|5|7|8|9])+([0-9]{8})\b/, "Số điện thoại không hợp lệ"),
-  password: yup
-    .string()
-    .test("required-no-only-spaces", "Vui lòng nhập mật khẩu", (value) =>
-      Boolean(value && value.trim().length > 0),
-    )
-    .test(
-      "no-spaces",
-      "Mật khẩu không được chứa khoảng trắng",
-      (value) => !value || !/\s/.test(value),
-    )
-    .min(8, "Mật khẩu tối thiểu 8 ký tự")
-    .required("Vui lòng nhập mật khẩu"),
-  acceptTerms: yup
-    .boolean()
-    .oneOf([true], "Bạn cần đồng ý với Chính sách bảo mật để đăng nhập"),
-});
-
-type LoginFormData = yup.InferType<typeof loginSchema>;
+import { useLoginForm } from "../../hooks/useLoginForm";
+import GoogleOnboardingModal from "./GoogleOnboardingModal";
 
 export default function LoginForm() {
-  const [showPassword, setShowPassword] = useState(false);
-  const [isRedirecting, setIsRedirecting] = useState(false);
-  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const {
+    showPassword,
+    toggleShowPassword,
+    isRedirecting,
+    isGoogleLoading,
+    googleBtnWrapperRef,
+    loginForm,
+    onSubmitLogin,
+    pendingLinkEmail,
+    cancelLinkAccount,
+    handleGoogleClick,
+    handleGoogleSuccess,
+    handleGoogleError,
+    onboardingData,
+    onboardingForm,
+    onCompleteOnboarding,
+    closeOnboardingModal,
+  } = useLoginForm();
 
   const {
     register,
     handleSubmit,
-    getValues,
-    setError,
     formState: { errors, isSubmitting },
-  } = useForm<LoginFormData>({
-    resolver: yupResolver(loginSchema),
-    mode: "onChange",
-  });
-
-  const handleLoginSuccess = async (resData: any) => {
-    const { accessToken, user } = resData;
-    const role = user?.role || "CUSTOMER";
-
-    if (accessToken) {
-      localStorage.setItem("token", accessToken);
-      localStorage.setItem("accessToken", accessToken);
-      Cookies.set("token", accessToken, { expires: 7, path: "/" });
-    }
-    if (user) {
-      localStorage.setItem("user", JSON.stringify(user));
-    }
-    if (role) {
-      Cookies.set("role", role, { expires: 7, path: "/" });
-    }
-
-    const normalizedRole = role.toUpperCase();
-    let targetPath = "/";
-
-    if (normalizedRole === "BRANCH") {
-      try {
-        const branchRes = await branchService.getBranches({
-          page: 0,
-          size: 100,
-        });
-        const branchList = branchRes.data?.content || [];
-
-        const userRecord = user as unknown as Record<string, unknown> | null;
-        const currentUserId = (userRecord?.id || userRecord?.accountId) as
-          | string
-          | undefined;
-        const userBranchId = userRecord?.branchId as string | undefined;
-
-        const matchedBranch = branchList.find(
-          (b) =>
-            (currentUserId && b.accountId === currentUserId) ||
-            (userBranchId && b.id === userBranchId),
-        );
-
-        if (matchedBranch) {
-          localStorage.setItem("branchId", matchedBranch.id);
-          localStorage.setItem("currentBranch", JSON.stringify(matchedBranch));
-          Cookies.set("branchId", matchedBranch.id, {
-            expires: 7,
-            path: "/",
-          });
-
-          showToast.success(
-            `Đăng nhập thành công! Chi nhánh: ${matchedBranch.name}`,
-          );
-        } else {
-          showToast.success(
-            "Đăng nhập thành công! Đang chuyển đến không gian chi nhánh.",
-          );
-        }
-      } catch (branchError) {
-        console.error("Lỗi lấy thông tin chi nhánh:", branchError);
-        showToast.success("Đăng nhập thành công!");
-      }
-
-      targetPath = "/store";
-    } else {
-      showToast.success("Đăng nhập thành công!");
-      switch (normalizedRole) {
-        case "ADMIN":
-          targetPath = "/admin/dashboard";
-          break;
-        case "CUSTOMER":
-        default:
-          targetPath = "/";
-          break;
-      }
-    }
-
-    setIsRedirecting(true);
-    window.location.href = `${window.location.origin}${targetPath}`;
-  };
-
-  const onSubmit = async (data: LoginFormData) => {
-    try {
-      const res = await authService.login({
-        phone: data.phone,
-        password: data.password,
-      });
-
-      if (res?.data) {
-        await handleLoginSuccess(res.data);
-      }
-    } catch (error) {
-      console.error("Lỗi đăng nhập:", error);
-      showToast.error("Số điện thoại hoặc mật khẩu không chính xác.");
-    }
-  };
-
-  const googleLogin = useGoogleLogin({
-    onSuccess: async (tokenResponse) => {
-      try {
-        setIsGoogleLoading(true);
-        const res = await axios.post(
-          `${process.env.NEXT_PUBLIC_API_URL}/auth/google`,
-          { token: tokenResponse.access_token },
-        );
-
-        if (res?.data) {
-          await handleLoginSuccess(res.data);
-        }
-      } catch (error: any) {
-        console.error("Lỗi đăng nhập Google:", error);
-        showToast.error(
-          error.response?.data?.message || "Đăng nhập Google thất bại!",
-        );
-      } finally {
-        setIsGoogleLoading(false);
-      }
-    },
-    onError: () => {
-      showToast.error("Đã hủy hoặc lỗi khi đăng nhập bằng Google!");
-      setIsGoogleLoading(false);
-    },
-  });
-
-  const handleGoogleClick = () => {
-    const isAccepted = getValues("acceptTerms");
-    if (!isAccepted) {
-      setError("acceptTerms", {
-        type: "manual",
-        message: "Bạn cần đồng ý với Chính sách bảo mật để đăng nhập",
-      });
-      showToast.error("Vui lòng đồng ý với Chính sách bảo mật trước!");
-      return;
-    }
-
-    setIsGoogleLoading(true);
-    googleLogin();
-  };
+  } = loginForm;
 
   return (
     <>
@@ -211,6 +55,13 @@ export default function LoginForm() {
           }
         />
       )}
+
+      <GoogleOnboardingModal
+        onboardingData={onboardingData}
+        form={onboardingForm}
+        onSubmit={onCompleteOnboarding}
+        onClose={closeOnboardingModal}
+      />
 
       <motion.div
         initial={{ opacity: 0, y: 15 }}
@@ -253,7 +104,26 @@ export default function LoginForm() {
           </h2>
         </div>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+        {pendingLinkEmail && (
+          <div className="mb-5 p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-800 leading-relaxed flex items-start justify-between gap-2">
+            <div>
+              Tài khoản gắn với email{" "}
+              <span className="font-bold">{pendingLinkEmail}</span> đã tồn tại
+              trên hệ thống. Vui lòng nhập số điện thoại và mật khẩu bên dưới để
+              tự động liên kết với Google.
+            </div>
+            <button
+              type="button"
+              onClick={cancelLinkAccount}
+              className="text-amber-600 hover:text-amber-800 shrink-0 mt-0.5 cursor-pointer"
+              title="Hủy liên kết Google"
+            >
+              <XMarkIcon className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit(onSubmitLogin)} className="space-y-5">
           <div>
             <div className="flex justify-between items-center mb-1.5">
               <label className="block text-xs sm:text-sm font-semibold text-slate-700">
@@ -320,7 +190,7 @@ export default function LoginForm() {
               />
               <button
                 type="button"
-                onClick={() => setShowPassword(!showPassword)}
+                onClick={toggleShowPassword}
                 className="absolute inset-y-0 right-0 pr-4 flex items-center text-slate-400 hover:text-slate-600 transition-colors"
               >
                 {showPassword ? (
@@ -379,7 +249,11 @@ export default function LoginForm() {
               <ArrowPathIcon className="w-5 h-5 animate-spin" />
             ) : (
               <>
-                <span>Đăng nhập</span>
+                <span>
+                  {pendingLinkEmail
+                    ? "Đăng nhập & Liên kết Google"
+                    : "Đăng nhập"}
+                </span>
                 <ArrowRightIcon className="w-4 h-4 sm:w-5 sm:h-5" />
               </>
             )}
@@ -395,6 +269,13 @@ export default function LoginForm() {
               Hoặc tiếp tục với
             </span>
           </div>
+        </div>
+
+        <div ref={googleBtnWrapperRef} className="hidden">
+          <GoogleLogin
+            onSuccess={handleGoogleSuccess}
+            onError={handleGoogleError}
+          />
         </div>
 
         <button

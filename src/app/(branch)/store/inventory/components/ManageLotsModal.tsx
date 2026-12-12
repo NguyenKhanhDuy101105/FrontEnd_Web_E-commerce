@@ -16,6 +16,14 @@ interface ManageLotsModalProps {
   onClose: () => void;
 }
 
+const getTodayDateString = (): string => {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
 export default function ManageLotsModal({
   branchId,
   product,
@@ -26,6 +34,8 @@ export default function ManageLotsModal({
   const [loading, setLoading] = useState<boolean>(true);
   const [editingLotId, setEditingLotId] = useState<string | null>(null);
   const [newExpiryDate, setNewExpiryDate] = useState<string>("");
+
+  const today = getTodayDateString();
 
   const fetchLots = useCallback(async () => {
     if (!product) return;
@@ -58,13 +68,18 @@ export default function ManageLotsModal({
       return;
     }
 
+    if (newExpiryDate < today) {
+      showToast.error("Ngày hết hạn không được là thời gian trong quá khứ!");
+      return;
+    }
+
     try {
       await branchInventoryService.updateLotExpiry(branchId, lotId, {
         expiryDate: newExpiryDate,
       });
       showToast.success("Cập nhật ngày hết hạn lô hàng thành công!");
       setEditingLotId(null);
-      fetchLots(); // Tải lại danh sách lô
+      fetchLots();
     } catch (error) {
       console.error("Lỗi cập nhật lô hàng:", error);
       showToast.error("Cập nhật ngày hết hạn thất bại!");
@@ -120,12 +135,12 @@ export default function ManageLotsModal({
                     </div>
                   </div>
 
-                  {/* Chỉnh sửa Ngày Hạn Sử Dụng */}
                   <div className="flex items-center gap-2">
                     {isEditing ? (
                       <div className="flex items-center gap-1">
                         <input
                           type="date"
+                          min={today}
                           value={newExpiryDate}
                           onChange={(e) => setNewExpiryDate(e.target.value)}
                           className="p-1 border border-blue-500 bg-white rounded text-xs"
@@ -148,7 +163,11 @@ export default function ManageLotsModal({
                           type="button"
                           onClick={() => {
                             setEditingLotId(lot.lotId);
-                            setNewExpiryDate(lot.expiryDate);
+                            setNewExpiryDate(
+                              lot.expiryDate && lot.expiryDate >= today
+                                ? lot.expiryDate
+                                : today,
+                            );
                           }}
                           className="p-1 text-slate-400 hover:text-blue-600 rounded cursor-pointer"
                           title="Sửa HSD"

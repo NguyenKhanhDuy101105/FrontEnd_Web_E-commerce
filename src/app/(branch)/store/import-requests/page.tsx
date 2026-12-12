@@ -1,7 +1,11 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { PlusIcon, ArrowPathIcon } from "@heroicons/react/24/outline";
+import {
+  PlusIcon,
+  ArrowPathIcon,
+  SparklesIcon,
+} from "@heroicons/react/24/outline";
 import { useBranch } from "@/src/context/BranchContext";
 import branchInventoryService, {
   InventoryRequest,
@@ -14,6 +18,7 @@ import CreateImportRequestModal, {
 import ImportRequestDetailModal from "./(components)/ImportRequestDetailModal";
 import CancelRequestConfirmModal from "./(components)/CancelRequestConfirmModal";
 import ReceiveImportRequestModal from "./(components)/ReceiveImportRequestModal";
+import RestockSuggestionsModal from "./(components)/RestockSuggestionsModal";
 
 const STATUS_TABS = [
   { key: "ALL", label: "Tất cả" },
@@ -39,6 +44,8 @@ export default function ImportRequestsPage() {
   const [selectedStatus, setSelectedStatus] = useState<string>("ALL");
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
+  const [isSuggestionsModalOpen, setIsSuggestionsModalOpen] =
+    useState<boolean>(false);
   const [branchProducts, setBranchProducts] = useState<BranchProductOption[]>(
     [],
   );
@@ -137,6 +144,13 @@ export default function ImportRequestsPage() {
     }
   };
 
+  const handleOpenSuggestionsModal = () => {
+    setIsSuggestionsModalOpen(true);
+    if (branchProducts.length === 0) {
+      fetchBranchProducts();
+    }
+  };
+
   const handleViewDetail = async (request: InventoryRequest) => {
     if (!branchId) return;
     setSelectedDetail(request);
@@ -215,9 +229,9 @@ export default function ImportRequestsPage() {
 
   return (
     <div className="p-4 sm:p-6 bg-slate-50 min-h-screen text-slate-800 space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 truncate">
             Quản lý yêu cầu nhập hàng
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
@@ -225,20 +239,22 @@ export default function ImportRequestsPage() {
             <span className="font-semibold text-emerald-700">
               {selectedBranch?.name || branchId}
             </span>{" "}
-            • Tổng cộng {totalElements} phiếu yêu cầu
+            <span className="whitespace-nowrap">
+              • Tổng cộng {totalElements} phiếu yêu cầu
+            </span>
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 self-start sm:self-auto">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap lg:flex-nowrap items-center gap-2.5 shrink-0">
           <button
             type="button"
             onClick={handleRefresh}
             disabled={isLoading}
             title="Làm mới danh sách"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white hover:bg-slate-100 disabled:opacity-60 text-slate-700 border border-slate-200 text-xs sm:text-sm font-semibold shadow-2xs transition cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-white hover:bg-slate-100 disabled:opacity-60 text-slate-700 border border-slate-200 text-xs sm:text-sm font-semibold whitespace-nowrap shadow-2xs transition cursor-pointer"
           >
             <ArrowPathIcon
-              className={`w-4 h-4 text-slate-600 ${
+              className={`w-4 h-4 shrink-0 text-slate-600 ${
                 isLoading ? "animate-spin" : ""
               }`}
             />
@@ -247,10 +263,19 @@ export default function ImportRequestsPage() {
 
           <button
             type="button"
-            onClick={handleOpenCreateModal}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-green-700 hover:bg-green-800 text-white text-xs sm:text-sm font-bold shadow-xs transition cursor-pointer"
+            onClick={handleOpenSuggestionsModal}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs sm:text-sm font-semibold whitespace-nowrap shadow-2xs transition cursor-pointer"
           >
-            <PlusIcon className="w-4 h-4 stroke-2" />
+            <SparklesIcon className="w-4 h-4 shrink-0 text-indigo-600" />
+            <span>Gợi ý nhập hàng AI</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenCreateModal}
+            className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-green-700 hover:bg-green-800 text-white text-xs sm:text-sm font-bold whitespace-nowrap shadow-xs transition cursor-pointer"
+          >
+            <PlusIcon className="w-4 h-4 shrink-0 stroke-2" />
             <span>Tạo yêu cầu nhập hàng</span>
           </button>
         </div>
@@ -287,6 +312,14 @@ export default function ImportRequestsPage() {
         onViewDetail={handleViewDetail}
         onOpenReceive={handleOpenReceiveModal}
         onCancelRequest={setCancelTargetId}
+      />
+
+      <RestockSuggestionsModal
+        isOpen={isSuggestionsModalOpen}
+        branchId={branchId}
+        availableProducts={branchProducts}
+        placement="center"
+        onClose={() => setIsSuggestionsModalOpen(false)}
       />
 
       <CreateImportRequestModal

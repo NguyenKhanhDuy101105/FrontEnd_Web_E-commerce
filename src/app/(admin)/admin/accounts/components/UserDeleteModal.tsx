@@ -42,7 +42,7 @@ export default function UserDeleteModal({
         <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
           <h3 className="font-bold text-base text-slate-800 flex items-center gap-2">
             <ExclamationTriangleIcon className="w-5 h-5 text-rose-500" />
-            Xác nhận xóa tài khoản
+            Xác nhận khóa tài khoản
           </h3>
           <button
             type="button"
@@ -55,7 +55,7 @@ export default function UserDeleteModal({
 
         <div className="p-5 space-y-3">
           <p className="text-xs text-slate-600 leading-relaxed">
-            Bạn có chắc chắn muốn xóa tài khoản{" "}
+            Bạn có chắc chắn muốn khóa tài khoản{" "}
             <strong className="text-slate-900">{user.fullName}</strong> (
             {user.email})? Hành động này không thể hoàn tác.
           </p>

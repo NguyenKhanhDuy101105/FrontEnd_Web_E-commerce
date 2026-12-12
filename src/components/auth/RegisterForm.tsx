@@ -149,6 +149,14 @@ export default function RegisterForm() {
     }
   };
 
+  const preventClipboardAndDrop = (
+    e:
+      | React.ClipboardEvent<HTMLInputElement>
+      | React.DragEvent<HTMLInputElement>,
+  ) => {
+    e.preventDefault();
+  };
+
   const onSubmit = async (data: RegisterFormData) => {
     try {
       const payload = {
@@ -366,11 +374,15 @@ export default function RegisterForm() {
             <input
               type={showPassword ? "text" : "password"}
               onKeyDown={preventSpaceKeyDown}
+              onCopy={preventClipboardAndDrop}
+              onCut={preventClipboardAndDrop}
+              onPaste={preventClipboardAndDrop}
+              onDrop={preventClipboardAndDrop}
               {...register("password", {
                 onChange: (e) => handlePasswordChange("password", e),
               })}
               placeholder="Tối thiểu 8 ký tự"
-              className={`w-full pl-11 pr-11 py-3 text-sm bg-slate-50/60 border rounded-2xl focus:outline-none focus:ring-2 focus:bg-white transition-all duration-200 text-slate-800 placeholder-slate-400 ${
+              className={`w-full pl-11 pr-11 py-3 text-sm bg-slate-50/60 border rounded-2xl focus:outline-none focus:ring-2 focus:bg-white transition-all duration-200 text-slate-800 placeholder-slate-400 select-none ${
                 errors.password
                   ? "border-red-400 focus:ring-red-400"
                   : "border-slate-200 focus:ring-emerald-600"
@@ -406,11 +418,15 @@ export default function RegisterForm() {
             <input
               type={showConfirmPassword ? "text" : "password"}
               onKeyDown={preventSpaceKeyDown}
+              onCopy={preventClipboardAndDrop}
+              onCut={preventClipboardAndDrop}
+              onPaste={preventClipboardAndDrop}
+              onDrop={preventClipboardAndDrop}
               {...register("confirmPassword", {
                 onChange: (e) => handlePasswordChange("confirmPassword", e),
               })}
               placeholder="Nhập lại mật khẩu"
-              className={`w-full pl-11 pr-11 py-3 text-sm bg-slate-50/60 border rounded-2xl focus:outline-none focus:ring-2 focus:bg-white transition-all duration-200 text-slate-800 placeholder-slate-400 ${
+              className={`w-full pl-11 pr-11 py-3 text-sm bg-slate-50/60 border rounded-2xl focus:outline-none focus:ring-2 focus:bg-white transition-all duration-200 text-slate-800 placeholder-slate-400 select-none ${
                 errors.confirmPassword
                   ? "border-red-400 focus:ring-red-400"
                   : "border-slate-200 focus:ring-emerald-600"

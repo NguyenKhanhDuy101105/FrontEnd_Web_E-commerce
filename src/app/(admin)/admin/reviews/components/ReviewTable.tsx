@@ -2,6 +2,7 @@
 
 import React from "react";
 import { StarIcon, MagnifyingGlassIcon } from "@heroicons/react/24/solid";
+import { ChevronLeftIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
 import {
   AdminReviewItem,
   ReviewType,
@@ -14,6 +15,7 @@ interface ReviewTableProps {
   type: ReviewType;
   rating: string;
   page: number;
+  pageSize?: number;
   totalPages: number;
   totalElements: number;
   onKeywordChange: (val: string) => void;
@@ -35,6 +37,7 @@ export default function ReviewTable({
   type,
   rating,
   page,
+  pageSize = 7,
   totalPages,
   totalElements,
   onKeywordChange,
@@ -42,6 +45,13 @@ export default function ReviewTable({
   onRatingChange,
   onPageChange,
 }: ReviewTableProps) {
+  const safeTotalPages = Math.max(1, totalPages);
+  const startItem = totalElements === 0 ? 0 : page * pageSize + 1;
+  const endItem =
+    totalElements === 0
+      ? 0
+      : Math.min(page * pageSize + reviews.length, totalElements);
+
   const renderStars = (score: number) => {
     return (
       <div className="flex items-center gap-0.5 text-amber-400 shrink-0">
@@ -105,7 +115,6 @@ export default function ReviewTable({
         </select>
       </div>
 
-      {/* Bảng dữ liệu có min-w-max để không bao giờ bị ép bóp cột gây gãy chữ */}
       <div className="overflow-x-auto rounded-xl border border-slate-200/80">
         <table className="w-full min-w-max text-left text-xs text-slate-600 border-collapse">
           <thead className="bg-slate-50/90 text-slate-700 font-bold border-b border-slate-200/80 uppercase text-[11px] tracking-wider">
@@ -242,28 +251,43 @@ export default function ReviewTable({
         </table>
       </div>
 
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-          <p className="text-xs text-slate-500">
-            Trang <span className="font-bold text-slate-700">{page + 1}</span> /{" "}
-            {totalPages}
+      {!loading && totalElements > 0 && (
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-slate-100 text-xs text-slate-600">
+          <p>
+            Hiển thị{" "}
+            <strong className="font-bold text-slate-900">
+              {startItem} - {endItem}
+            </strong>{" "}
+            trên tổng số{" "}
+            <strong className="font-bold text-slate-900">
+              {totalElements}
+            </strong>{" "}
+            đánh giá
           </p>
+
           <div className="flex items-center gap-2">
             <button
               type="button"
               disabled={page === 0}
               onClick={() => onPageChange(page - 1)}
-              className="px-3.5 py-1.5 text-xs font-bold border border-slate-200 rounded-lg disabled:opacity-40 hover:bg-slate-50 cursor-pointer disabled:cursor-not-allowed transition"
+              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
             >
-              Trước
+              <ChevronLeftIcon className="w-3.5 h-3.5" />
+              <span>Trước</span>
             </button>
+
+            <span className="px-2.5 font-bold text-slate-800 select-none">
+              {page + 1}/{safeTotalPages}
+            </span>
+
             <button
               type="button"
-              disabled={page >= totalPages - 1}
+              disabled={page >= safeTotalPages - 1}
               onClick={() => onPageChange(page + 1)}
-              className="px-3.5 py-1.5 text-xs font-bold border border-slate-200 rounded-lg disabled:opacity-40 hover:bg-slate-50 cursor-pointer disabled:cursor-not-allowed transition"
+              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
             >
-              Sau
+              <span>Sau</span>
+              <ChevronRightIcon className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>

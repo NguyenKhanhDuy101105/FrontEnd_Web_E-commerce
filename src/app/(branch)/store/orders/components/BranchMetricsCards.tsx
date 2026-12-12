@@ -15,6 +15,8 @@ interface MetricsCardsProps {
   processingCount: number;
   readyCount: number;
   totalRevenue: number;
+  selectedDateLabel?: string;
+  isToday?: boolean;
   isLoading?: boolean;
 }
 
@@ -24,6 +26,8 @@ export default function BranchMetricsCards({
   processingCount,
   readyCount,
   totalRevenue,
+  selectedDateLabel,
+  isToday = true,
   isLoading = false,
 }: MetricsCardsProps) {
   return (
@@ -31,7 +35,9 @@ export default function BranchMetricsCards({
       <div className="bg-white p-4 rounded-lg border border-slate-200/80 shadow-2xs flex items-center justify-between gap-2">
         <div className="space-y-1 min-w-0">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-            TỔNG ĐƠN HÔM NAY
+            {isToday
+              ? "TỔNG ĐƠN HÔM NAY"
+              : `TỔNG ĐƠN NGÀY ${selectedDateLabel || ""}`}
           </span>
           <div className="flex items-baseline gap-2">
             <span className="text-2xl font-black text-slate-800">

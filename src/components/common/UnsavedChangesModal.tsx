@@ -1,10 +1,7 @@
 "use client";
 
 import React from "react";
-import {
-  ExclamationTriangleIcon,
-  XMarkIcon,
-} from "@heroicons/react/24/outline";
+import { XMarkIcon } from "@heroicons/react/24/outline";
 
 interface UnsavedChangesModalProps {
   isOpen: boolean;
@@ -23,12 +20,12 @@ interface UnsavedChangesModalProps {
 export default function UnsavedChangesModal({
   isOpen,
   isSubmitting = false,
-  title = "Thay đổi chưa được lưu",
-  subtitle = "Bạn đã chỉnh sửa nội dung nhưng chưa lưu lại.",
+  title = "Chưa lưu thay đổi",
+  subtitle,
   description,
-  stayLabel = "Ở lại trang",
-  discardLabel = "Hủy bỏ & rời đi",
-  saveLabel = "Lưu thay đổi",
+  stayLabel = "Ở lại",
+  discardLabel = "Không lưu",
+  saveLabel = "Lưu lại",
   onStay,
   onDiscard,
   onSave,
@@ -36,62 +33,58 @@ export default function UnsavedChangesModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-200 flex items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4">
-      <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-slate-100 p-5 sm:p-6 space-y-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
-              <ExclamationTriangleIcon className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900">{title}</h3>
-              <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
-            </div>
+    <div className="fixed inset-0 z-200 flex items-center justify-center bg-black/40 p-4">
+      <div className="bg-white rounded-xl w-full max-w-md shadow-lg border border-slate-200 overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100">
+          <h3 className="text-sm sm:text-base font-semibold text-slate-900">
+            {title}
+          </h3>
+          <button
+            type="button"
+            onClick={onStay}
+            disabled={isSubmitting}
+            className="p-1 text-slate-400 hover:text-slate-600 rounded-md cursor-pointer disabled:opacity-50"
+          >
+            <XMarkIcon className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="px-5 py-4 text-xs sm:text-sm text-slate-600 leading-relaxed space-y-1">
+          {subtitle && <p className="text-slate-500">{subtitle}</p>}
+          <div>
+            {description ??
+              "Bạn có thay đổi chưa được lưu. Nếu rời khỏi trang này, các chỉnh sửa sẽ bị mất."}
           </div>
-          <button
-            type="button"
-            onClick={onStay}
-            disabled={isSubmitting}
-            className="p-1 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer disabled:opacity-50"
-          >
-            <XMarkIcon className="w-5 h-5" />
-          </button>
         </div>
 
-        <div className="text-xs sm:text-sm text-slate-600 leading-relaxed bg-slate-50 p-3 rounded-xl border border-slate-100">
-          {description ?? (
-            <>
-              Bạn muốn <strong>lưu các thay đổi</strong> trước khi chuyển trang
-              hay <strong>hủy bỏ</strong> nội dung vừa chỉnh sửa?
-            </>
-          )}
-        </div>
-
-        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
-          <button
-            type="button"
-            onClick={onStay}
-            disabled={isSubmitting}
-            className="px-4 py-2 text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
-          >
-            {stayLabel}
-          </button>
+        <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 px-5 py-3 bg-slate-50 border-t border-slate-100">
           <button
             type="button"
             onClick={onDiscard}
             disabled={isSubmitting}
-            className="px-4 py-2 text-xs sm:text-sm font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+            className="px-3.5 py-2 text-xs sm:text-sm font-medium text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
           >
             {discardLabel}
           </button>
-          <button
-            type="button"
-            onClick={onSave}
-            disabled={isSubmitting}
-            className="px-4 py-2 text-xs sm:text-sm font-bold text-white bg-[#0d5c3a] hover:bg-[#094229] rounded-xl shadow-xs transition-colors cursor-pointer disabled:opacity-50"
-          >
-            {isSubmitting ? "Đang lưu..." : saveLabel}
-          </button>
+
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={onStay}
+              disabled={isSubmitting}
+              className="px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {stayLabel}
+            </button>
+            <button
+              type="button"
+              onClick={onSave}
+              disabled={isSubmitting}
+              className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-[#0d5c3a] hover:bg-[#094229] rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {isSubmitting ? "Đang lưu..." : saveLabel}
+            </button>
+          </div>
         </div>
       </div>
     </div>

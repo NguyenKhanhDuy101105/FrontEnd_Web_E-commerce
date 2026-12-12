@@ -16,6 +16,14 @@ interface CreateLotModalProps {
   onSuccess: () => void;
 }
 
+const getTodayDateString = (): string => {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
 export default function CreateLotModal({
   branchId,
   product,
@@ -27,12 +35,18 @@ export default function CreateLotModal({
   const [expiryDate, setExpiryDate] = useState<string>("");
   const [submitting, setSubmitting] = useState<boolean>(false);
 
+  const today = getTodayDateString();
+
   if (!isOpen || !product) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!expiryDate) {
       showToast.error("Vui lòng chọn ngày hết hạn!");
+      return;
+    }
+    if (expiryDate < today) {
+      showToast.error("Ngày hết hạn không được là thời gian trong quá khứ!");
       return;
     }
     if (!quantity || Number(quantity) <= 0) {
@@ -48,6 +62,8 @@ export default function CreateLotModal({
         expiryDate: expiryDate,
       });
       showToast.success("Nhập lô hàng mới thành công!");
+      setExpiryDate("");
+      setQuantity(10);
       onSuccess();
       onClose();
     } catch (error) {
@@ -108,8 +124,17 @@ export default function CreateLotModal({
             </label>
             <input
               type="date"
+              min={today}
               value={expiryDate}
-              onChange={(e) => setExpiryDate(e.target.value)}
+              onChange={(e) => {
+                const picked = e.target.value;
+                if (picked && picked < today) {
+                  showToast.error("Không được chọn ngày trong quá khứ!");
+                  setExpiryDate(today);
+                  return;
+                }
+                setExpiryDate(picked);
+              }}
               className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#0d5c3a]"
               required
             />

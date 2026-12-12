@@ -1,21 +1,32 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { TicketIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import VoucherSelectModal from "../../../../components/common/VoucherSelectModal";
-import { CustomerVoucherItem } from "@/src/services/customer/voucherService";
+import {
+  voucherService,
+  CustomerVoucherItem,
+} from "@/src/services/customer/voucherService";
 import { useBranch } from "@/src/context/BranchContext";
 import { showToast } from "@/src/utils/toast";
+import {
+  getBestVoucher,
+  isVoucherEligible as checkVoucherEligible,
+} from "@/src/utils/voucherHelper";
 
 interface CartSummarySidebarProps {
   totalAmount: number;
   selectedCount?: number;
+  isSyncing?: boolean;
   onCheckout: () => void;
 }
 
-const getInitialVoucher = (): CustomerVoucherItem | null => {
+const VOUCHER_STORAGE_KEY = "checkout_selected_voucher";
+const VOUCHER_MANUAL_KEY = "checkout_voucher_manual";
+
+const getStoredVoucher = (): CustomerVoucherItem | null => {
   if (typeof window === "undefined") return null;
-  const savedVoucher = localStorage.getItem("checkout_selected_voucher");
+  const savedVoucher = localStorage.getItem(VOUCHER_STORAGE_KEY);
   if (!savedVoucher) return null;
   try {
     return JSON.parse(savedVoucher);
@@ -25,15 +36,163 @@ const getInitialVoucher = (): CustomerVoucherItem | null => {
   }
 };
 
+const getStoredManualFlag = (): boolean => {
+  if (typeof window === "undefined") return false;
+  return localStorage.getItem(VOUCHER_MANUAL_KEY) === "true";
+};
+
 export default function CartSummarySidebar({
   totalAmount,
   selectedCount = 0,
+  isSyncing = false,
   onCheckout,
 }: CartSummarySidebarProps) {
   const { branchId } = useBranch();
   const [isVoucherModalOpen, setIsVoucherModalOpen] = useState(false);
   const [appliedVoucher, setAppliedVoucher] =
-    useState<CustomerVoucherItem | null>(getInitialVoucher);
+    useState<CustomerVoucherItem | null>(null);
+  const [availableVouchers, setAvailableVouchers] = useState<
+    CustomerVoucherItem[]
+  >([]);
+  const [isVouchersLoaded, setIsVouchersLoaded] = useState(false);
+
+  const isManualSelectionRef = useRef<boolean>(getStoredManualFlag());
+  const isUserClearedRef = useRef<boolean>(false);
+  const lastAutoAppliedCodeRef = useRef<string | null>(null);
+  const hasHydratedStorageRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (!branchId) {
+      setIsVouchersLoaded(false);
+      return;
+    }
+
+    let isCancelled = false;
+    setIsVouchersLoaded(false);
+
+    const loadVouchers = async () => {
+      try {
+        const res = await voucherService.getVouchers({
+          isAvailableOnly: false,
+          page: 0,
+          size: 50,
+        });
+
+        if (isCancelled) return;
+
+        if (res?.data && Array.isArray(res.data.content)) {
+          setAvailableVouchers(
+            res.data.content.filter((v) => v.isActive !== false),
+          );
+        } else {
+          setAvailableVouchers([]);
+        }
+      } catch (error) {
+        console.error("Lỗi tải danh sách khuyến mãi:", error);
+      } finally {
+        if (!isCancelled) {
+          setIsVouchersLoaded(true);
+        }
+      }
+    };
+
+    loadVouchers();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [branchId]);
+
+  useEffect(() => {
+    if (!isVouchersLoaded || !branchId || isSyncing) return;
+
+    const hasValidCartSelection = selectedCount > 0 && totalAmount > 0;
+
+    if (!hasValidCartSelection) {
+      hasHydratedStorageRef.current = true;
+      isManualSelectionRef.current = false;
+      lastAutoAppliedCodeRef.current = null;
+      if (appliedVoucher) {
+        setAppliedVoucher(null);
+      }
+      localStorage.removeItem(VOUCHER_STORAGE_KEY);
+      localStorage.removeItem(VOUCHER_MANUAL_KEY);
+      return;
+    }
+
+    if (isUserClearedRef.current) return;
+
+    if (!hasHydratedStorageRef.current) {
+      hasHydratedStorageRef.current = true;
+      const stored = getStoredVoucher();
+      if (stored) {
+        const matchedActive = availableVouchers.find(
+          (v) => v.code === stored.code,
+        );
+        if (matchedActive && checkVoucherEligible(matchedActive, totalAmount)) {
+          lastAutoAppliedCodeRef.current = matchedActive.code;
+          setAppliedVoucher(matchedActive);
+          localStorage.setItem(
+            VOUCHER_STORAGE_KEY,
+            JSON.stringify(matchedActive),
+          );
+          return;
+        }
+        isManualSelectionRef.current = false;
+        localStorage.removeItem(VOUCHER_STORAGE_KEY);
+        localStorage.removeItem(VOUCHER_MANUAL_KEY);
+      }
+    }
+
+    // Nếu người dùng đã tự chọn tay 1 voucher và voucher đó vẫn đủ điều kiện đơn tối thiểu -> giữ nguyên, không tự đổi
+    if (isManualSelectionRef.current && appliedVoucher) {
+      if (checkVoucherEligible(appliedVoucher, totalAmount)) {
+        return;
+      }
+      // Nếu giảm số lượng sản phẩm khiến đơn không còn đủ điều kiện của mã đã chọn tay -> gỡ mã
+      isManualSelectionRef.current = false;
+      lastAutoAppliedCodeRef.current = null;
+      setAppliedVoucher(null);
+      localStorage.removeItem(VOUCHER_STORAGE_KEY);
+      localStorage.removeItem(VOUCHER_MANUAL_KEY);
+      return;
+    }
+
+    const bestVoucher = getBestVoucher(availableVouchers, totalAmount);
+
+    if (bestVoucher) {
+      if (appliedVoucher?.code !== bestVoucher.code) {
+        isManualSelectionRef.current = false;
+        setAppliedVoucher(bestVoucher);
+        localStorage.setItem(VOUCHER_STORAGE_KEY, JSON.stringify(bestVoucher));
+        localStorage.removeItem(VOUCHER_MANUAL_KEY);
+
+        if (lastAutoAppliedCodeRef.current !== bestVoucher.code) {
+          lastAutoAppliedCodeRef.current = bestVoucher.code;
+          showToast.success(
+            `Đã tự động áp dụng mã ưu đãi ${bestVoucher.code}!`,
+          );
+        }
+      }
+    } else if (
+      appliedVoucher &&
+      !checkVoucherEligible(appliedVoucher, totalAmount)
+    ) {
+      isManualSelectionRef.current = false;
+      lastAutoAppliedCodeRef.current = null;
+      setAppliedVoucher(null);
+      localStorage.removeItem(VOUCHER_STORAGE_KEY);
+      localStorage.removeItem(VOUCHER_MANUAL_KEY);
+    }
+  }, [
+    totalAmount,
+    selectedCount,
+    availableVouchers,
+    isVouchersLoaded,
+    branchId,
+    appliedVoucher,
+    isSyncing,
+  ]);
 
   const handleOpenVoucherModal = () => {
     if (!branchId) {
@@ -44,18 +203,30 @@ export default function CartSummarySidebar({
   };
 
   const handleApplyVoucher = (voucher: CustomerVoucherItem) => {
+    isManualSelectionRef.current = true;
+    isUserClearedRef.current = false;
+    lastAutoAppliedCodeRef.current = voucher.code;
     setAppliedVoucher(voucher);
-    localStorage.setItem("checkout_selected_voucher", JSON.stringify(voucher));
+    localStorage.setItem(VOUCHER_STORAGE_KEY, JSON.stringify(voucher));
+    localStorage.setItem(VOUCHER_MANUAL_KEY, "true");
+    showToast.success(`Đã áp dụng mã ưu đãi ${voucher.code}!`);
   };
 
   const handleRemoveVoucher = () => {
+    isManualSelectionRef.current = false;
+    isUserClearedRef.current = true;
+    lastAutoAppliedCodeRef.current = null;
     setAppliedVoucher(null);
-    localStorage.removeItem("checkout_selected_voucher");
+    localStorage.removeItem(VOUCHER_STORAGE_KEY);
+    localStorage.removeItem(VOUCHER_MANUAL_KEY);
   };
 
   const minOrderAmount = appliedVoucher?.minOrderAmount ?? 0;
   const isVoucherEligible =
-    Boolean(appliedVoucher) && totalAmount > 0 && totalAmount >= minOrderAmount;
+    Boolean(appliedVoucher) &&
+    selectedCount > 0 &&
+    totalAmount > 0 &&
+    totalAmount >= minOrderAmount;
   const missingAmount = Math.max(0, minOrderAmount - totalAmount);
 
   const calculateDiscount = () => {
@@ -138,7 +309,7 @@ export default function CartSummarySidebar({
           </div>
         ) : (
           <p className="text-[11px] sm:text-xs text-slate-400">
-            {totalAmount > 0
+            {totalAmount > 0 && selectedCount > 0
               ? "Chọn mã giảm giá để nhận thêm ưu đãi cho đơn hàng."
               : "Vui lòng chọn sản phẩm để áp dụng khuyến mãi."}
           </p>
@@ -180,7 +351,7 @@ export default function CartSummarySidebar({
 
         <button
           type="button"
-          disabled={selectedCount === 0}
+          disabled={selectedCount === 0 || isSyncing}
           onClick={onCheckout}
           className="w-full py-2.5 sm:py-3 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white font-extrabold text-xs sm:text-sm rounded-lg transition shadow-md active:scale-[0.99] cursor-pointer tracking-wider"
         >
@@ -195,6 +366,7 @@ export default function CartSummarySidebar({
         branchId={branchId || ""}
         orderAmount={totalAmount}
         selectedVoucherCode={appliedVoucher?.code}
+        skipApiApply
       />
     </div>
   );

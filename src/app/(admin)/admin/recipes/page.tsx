@@ -13,6 +13,8 @@ import {
 import { adminAiService } from "@/src/services/admin/adminAiService";
 import { showToast } from "@/src/utils/toast";
 
+const PAGE_SIZE = 7;
+
 export default function AdminRecipesPage() {
   const [recipes, setRecipes] = useState<RecipeItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -41,13 +43,47 @@ export default function AdminRecipesPage() {
         categoryMonAn: (category as CategoryMonAn) || undefined,
         isActive: isActive !== "" ? isActive === "true" : undefined,
         page,
-        size: 10,
+        size: PAGE_SIZE,
       });
 
       if (res.data) {
-        setRecipes(res.data.content || []);
+        const list = res.data.content || [];
         setTotalPages(res.data.totalPages || 1);
         setTotalElements(res.data.totalElements || 0);
+
+        const enrichedList = await Promise.all(
+          list.map(async (item) => {
+            if (typeof item.totalIngredients === "number") {
+              return item;
+            }
+            if (
+              Array.isArray(item.ingredients) &&
+              item.ingredients.length > 0
+            ) {
+              return {
+                ...item,
+                totalIngredients: item.ingredients.length,
+              };
+            }
+            try {
+              const detailRes = await adminRecipeService.getRecipeById(item.id);
+              const detail = detailRes?.data;
+              return {
+                ...item,
+                ingredients: detail?.ingredients ?? [],
+                totalIngredients:
+                  detail?.totalIngredients ?? detail?.ingredients?.length ?? 0,
+              };
+            } catch {
+              return {
+                ...item,
+                totalIngredients: 0,
+              };
+            }
+          }),
+        );
+
+        setRecipes(enrichedList);
       }
     } catch (error) {
       console.error("Lỗi tải danh sách công thức món ăn:", error);
@@ -133,6 +169,7 @@ export default function AdminRecipesPage() {
         category={category}
         isActive={isActive}
         page={page}
+        pageSize={PAGE_SIZE}
         totalPages={totalPages}
         totalElements={totalElements}
         onKeywordChange={(val) => {

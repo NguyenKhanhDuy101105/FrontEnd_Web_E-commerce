@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -21,6 +21,12 @@ interface OtpVerifyFormProps {
   onVerifySuccess?: (otp: string) => void;
 }
 
+const RESEND_COOLDOWN_SECONDS = 60;
+const STORAGE_KEY_PREFIX = "otp_resend_until_";
+
+const getStorageKey = (email: string) =>
+  `${STORAGE_KEY_PREFIX}${email.trim().toLowerCase()}`;
+
 export default function OtpVerifyForm({
   email: propEmail,
   onBack,
@@ -34,17 +40,75 @@ export default function OtpVerifyForm({
   const [otp, setOtp] = useState<string[]>(Array(6).fill(""));
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
-  const [countdown, setCountdown] = useState<number>(60);
+  const [resendUntil, setResendUntil] = useState<number>(() => {
+    if (typeof window === "undefined") {
+      return Date.now() + RESEND_COOLDOWN_SECONDS * 1000;
+    }
+
+    const validEmail = propEmail || searchParams.get("email") || "";
+    if (!validEmail || validEmail === "***") {
+      return Date.now() + RESEND_COOLDOWN_SECONDS * 1000;
+    }
+
+    const storageKey = getStorageKey(validEmail);
+    const saved = sessionStorage.getItem(storageKey);
+    const parsed = saved ? Number(saved) : NaN;
+
+    if (!Number.isNaN(parsed) && parsed > Date.now()) {
+      return parsed;
+    }
+
+    const nextUntil = Date.now() + RESEND_COOLDOWN_SECONDS * 1000;
+    sessionStorage.setItem(storageKey, String(nextUntil));
+    return nextUntil;
+  });
+
+  const [countdown, setCountdown] = useState<number>(() => {
+    const remaining = Math.ceil((resendUntil - Date.now()) / 1000);
+    return remaining > 0 ? remaining : 0;
+  });
+
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [isResending, setIsResending] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>("");
 
-  useEffect(() => {
-    if (countdown > 0) {
-      const timer = setInterval(() => setCountdown((prev) => prev - 1), 1000);
-      return () => clearInterval(timer);
+  const startNewCooldown = useCallback((targetEmail: string) => {
+    const nextUntil = Date.now() + RESEND_COOLDOWN_SECONDS * 1000;
+    setResendUntil(nextUntil);
+    setCountdown(RESEND_COOLDOWN_SECONDS);
+
+    if (typeof window !== "undefined" && targetEmail && targetEmail !== "***") {
+      sessionStorage.setItem(getStorageKey(targetEmail), String(nextUntil));
     }
-  }, [countdown]);
+  }, []);
+
+  useEffect(() => {
+    if (!emailParam || emailParam === "***") {
+      router.replace("/auth/register");
+    }
+  }, [emailParam, router]);
+
+  useEffect(() => {
+    const syncRemaining = () => {
+      const remaining = Math.ceil((resendUntil - Date.now()) / 1000);
+      setCountdown(remaining > 0 ? remaining : 0);
+    };
+
+    syncRemaining();
+    const timer = setInterval(syncRemaining, 250);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        syncRemaining();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [resendUntil]);
 
   const handleChange = (index: number, value: string) => {
     if (isNaN(Number(value))) return;
@@ -96,7 +160,7 @@ export default function OtpVerifyForm({
       await authService.resendOtp({ email: emailParam });
 
       showToast.success("Mã OTP mới đã được gửi lại tới email của bạn!");
-      setCountdown(60);
+      startNewCooldown(emailParam);
       setOtp(Array(6).fill(""));
       inputRefs.current[0]?.focus();
     } catch (error) {
@@ -143,6 +207,10 @@ export default function OtpVerifyForm({
         email: emailParam,
         otp: fullOtp,
       });
+
+      if (typeof window !== "undefined") {
+        sessionStorage.removeItem(getStorageKey(emailParam));
+      }
 
       showToast.success("Xác thực email thành công!");
 

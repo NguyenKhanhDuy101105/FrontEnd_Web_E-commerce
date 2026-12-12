@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState, useMemo } from "react";
 import {
   EyeIcon,
   CheckIcon,
@@ -10,6 +10,9 @@ import {
   ClipboardDocumentListIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  ChevronUpIcon,
+  ChevronDownIcon,
+  ArrowsUpDownIcon,
 } from "@heroicons/react/24/outline";
 import { InventoryRequest } from "@/src/services/admin/adminInventoryRequestService";
 
@@ -44,6 +47,8 @@ const STATUS_BADGE: Record<string, { label: string; className: string }> = {
   },
 };
 
+type QuantitySortDirection = "asc" | "desc" | null;
+
 interface ReplenishmentRequestTableProps {
   requests: InventoryRequest[];
   isLoading: boolean;
@@ -58,6 +63,10 @@ interface ReplenishmentRequestTableProps {
   onCloseRequest: (request: InventoryRequest) => void;
 }
 
+const getTotalRequestedQuantity = (req: InventoryRequest): number => {
+  return req.items.reduce((sum, i) => sum + i.requestedQuantity, 0);
+};
+
 export default function ReplenishmentRequestTable({
   requests,
   isLoading,
@@ -71,6 +80,27 @@ export default function ReplenishmentRequestTable({
   onReject,
   onCloseRequest,
 }: ReplenishmentRequestTableProps) {
+  const [quantitySort, setQuantitySort] = useState<QuantitySortDirection>(null);
+
+  const handleToggleQuantitySort = () => {
+    setQuantitySort((prev) => {
+      if (prev === null) return "asc";
+      if (prev === "asc") return "desc";
+      return null;
+    });
+  };
+
+  const sortedRequests = useMemo(() => {
+    if (!quantitySort) return requests;
+
+    const dir = quantitySort === "asc" ? 1 : -1;
+    return [...requests].sort((a, b) => {
+      const diff = getTotalRequestedQuantity(a) - getTotalRequestedQuantity(b);
+      if (diff !== 0) return diff * dir;
+      return (a.items.length - b.items.length) * dir;
+    });
+  }, [requests, quantitySort]);
+
   const fromIndex = totalElements === 0 ? 0 : page * size + 1;
   const toIndex = Math.min((page + 1) * size, totalElements);
 
@@ -79,12 +109,29 @@ export default function ReplenishmentRequestTable({
       <div className="hidden md:flex flex-col bg-white rounded-lg border border-slate-200/80 shadow-2xs overflow-hidden">
         <div className="h-117 overflow-auto">
           <table className="w-full text-left border-collapse text-xs lg:text-sm">
-            <thead className="sticky top-0 z-10 bg-slate-50 border-b border-slate-200 text-slate-600 font-bold text-xs">
+            <thead className="sticky top-0 z-10 bg-slate-50 border-b border-slate-200 text-slate-600 font-bold text-xs select-none">
               <tr>
                 <th className="h-11 px-4">Mã phiếu</th>
                 <th className="h-11 px-4">Chi nhánh</th>
                 <th className="h-11 px-4">Người đề xuất</th>
-                <th className="h-11 px-4">Số lượng</th>
+                <th className="h-11 px-4">
+                  <button
+                    type="button"
+                    onClick={handleToggleQuantitySort}
+                    className={`group inline-flex items-center gap-1.5 hover:text-slate-900 transition-colors cursor-pointer ${
+                      quantitySort ? "text-emerald-700" : ""
+                    }`}
+                  >
+                    <span>Số lượng</span>
+                    {quantitySort === "asc" ? (
+                      <ChevronUpIcon className="w-3.5 h-3.5 text-emerald-600 stroke-[2.5]" />
+                    ) : quantitySort === "desc" ? (
+                      <ChevronDownIcon className="w-3.5 h-3.5 text-emerald-600 stroke-[2.5]" />
+                    ) : (
+                      <ArrowsUpDownIcon className="w-3.5 h-3.5 text-slate-400 opacity-60 group-hover:opacity-100 transition-opacity" />
+                    )}
+                  </button>
+                </th>
                 <th className="h-11 px-4">Lý do</th>
                 <th className="h-11 px-4">Ngày gửi</th>
                 <th className="h-11 px-4">Trạng thái</th>
@@ -92,7 +139,7 @@ export default function ReplenishmentRequestTable({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {isLoading && requests.length === 0 ? (
+              {isLoading && sortedRequests.length === 0 ? (
                 <tr>
                   <td
                     colSpan={8}
@@ -101,7 +148,7 @@ export default function ReplenishmentRequestTable({
                     Đang tải danh sách yêu cầu nhập hàng...
                   </td>
                 </tr>
-              ) : requests.length === 0 ? (
+              ) : sortedRequests.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="h-105 text-center">
                     <div className="flex flex-col items-center justify-center text-slate-400 space-y-2">
@@ -113,15 +160,12 @@ export default function ReplenishmentRequestTable({
                   </td>
                 </tr>
               ) : (
-                requests.map((req) => {
+                sortedRequests.map((req) => {
                   const badge = STATUS_BADGE[req.status] || {
                     label: req.status,
                     className: "bg-slate-100 text-slate-700 border-slate-200",
                   };
-                  const totalRequested = req.items.reduce(
-                    (sum, i) => sum + i.requestedQuantity,
-                    0,
-                  );
+                  const totalRequested = getTotalRequestedQuantity(req);
 
                   return (
                     <tr
@@ -248,11 +292,11 @@ export default function ReplenishmentRequestTable({
       </div>
 
       <div className="md:hidden space-y-3">
-        {isLoading && requests.length === 0 ? (
+        {isLoading && sortedRequests.length === 0 ? (
           <div className="bg-white rounded-lg border border-slate-200 p-8 text-center text-xs text-slate-400">
             Đang tải danh sách yêu cầu nhập hàng...
           </div>
-        ) : requests.length === 0 ? (
+        ) : sortedRequests.length === 0 ? (
           <div className="bg-white rounded-lg border border-slate-200 p-8 text-center space-y-2">
             <ClipboardDocumentListIcon className="w-9 h-9 text-slate-300 mx-auto" />
             <p className="text-xs font-medium text-slate-600">
@@ -260,15 +304,12 @@ export default function ReplenishmentRequestTable({
             </p>
           </div>
         ) : (
-          requests.map((req) => {
+          sortedRequests.map((req) => {
             const badge = STATUS_BADGE[req.status] || {
               label: req.status,
               className: "bg-slate-100 text-slate-700 border-slate-200",
             };
-            const totalRequested = req.items.reduce(
-              (sum, i) => sum + i.requestedQuantity,
-              0,
-            );
+            const totalRequested = getTotalRequestedQuantity(req);
 
             return (
               <div

@@ -4,18 +4,19 @@ import { useEffect, useState, useCallback } from "react";
 import {
   PlusIcon,
   MagnifyingGlassIcon,
-  PencilSquareIcon,
-  TrashIcon,
   TicketIcon,
+  ArrowPathIcon,
 } from "@heroicons/react/24/outline";
 import {
   adminVoucherService,
   VoucherItem,
 } from "@/src/services/admin/adminVoucherService";
+import VoucherTable from "./components/VoucherTable";
 import VoucherModal from "./components/VoucherModal";
 import DeleteVoucherModal from "./components/DeleteVoucherModal";
-import Pagination from "@/src/components/common/Pagination";
 import { showToast } from "@/src/utils/toast";
+
+const PAGE_SIZE = 7;
 
 export default function AdminVouchersPage() {
   const [vouchers, setVouchers] = useState<VoucherItem[]>([]);
@@ -46,7 +47,7 @@ export default function AdminVouchersPage() {
     try {
       const res = await adminVoucherService.getVouchers({
         page,
-        size: 10,
+        size: PAGE_SIZE,
         keyword: keyword.trim() || undefined,
         isActive: isActiveFilter,
       });
@@ -70,6 +71,10 @@ export default function AdminVouchersPage() {
   useEffect(() => {
     fetchVouchers();
   }, [fetchVouchers]);
+
+  const handleRefresh = () => {
+    fetchVouchers();
+  };
 
   const handleCreateNew = () => {
     setSelectedVoucher(null);
@@ -148,13 +153,28 @@ export default function AdminVouchersPage() {
           </p>
         </div>
 
-        <button
-          onClick={handleCreateNew}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-lg shadow-xs transition-colors cursor-pointer"
-        >
-          <PlusIcon className="w-4 h-4 stroke-[2.5]" />
-          <span>Thêm Voucher mới</span>
-        </button>
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={handleRefresh}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-bold text-xs rounded-lg shadow-2xs transition-colors cursor-pointer disabled:opacity-60"
+          >
+            <ArrowPathIcon
+              className={`w-4 h-4 ${loading ? "animate-spin text-emerald-600" : ""}`}
+            />
+            <span>Làm mới</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleCreateNew}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-lg shadow-xs transition-colors cursor-pointer"
+          >
+            <PlusIcon className="w-4 h-4 stroke-[2.5]" />
+            <span>Thêm Voucher mới</span>
+          </button>
+        </div>
       </div>
 
       <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-xs flex flex-col sm:flex-row gap-4 justify-between items-center">
@@ -200,286 +220,17 @@ export default function AdminVouchersPage() {
         </div>
       </div>
 
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="block lg:hidden divide-y divide-slate-100 bg-slate-50/50">
-          {loading ? (
-            Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="p-4 bg-white space-y-3 animate-pulse">
-                <div className="flex justify-between">
-                  <div className="h-5 bg-slate-100 rounded w-28" />
-                  <div className="h-5 bg-slate-100 rounded w-16" />
-                </div>
-                <div className="h-4 bg-slate-100 rounded w-48" />
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="h-3 bg-slate-100 rounded w-20" />
-                  <div className="h-3 bg-slate-100 rounded w-20" />
-                </div>
-              </div>
-            ))
-          ) : vouchers.length === 0 ? (
-            <div className="px-4 py-8 text-center text-slate-400 text-xs">
-              Chưa có Voucher nào phù hợp.
-            </div>
-          ) : (
-            vouchers.map((item) => (
-              <div key={item.id} className="p-4 space-y-3 bg-white text-xs">
-                <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
-                  <div>
-                    <div className="font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md inline-block">
-                      {item.code}
-                    </div>
-                    <div className="font-semibold text-slate-900 mt-1 text-sm line-clamp-1">
-                      {item.title}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      onClick={() => handleToggleActive(item)}
-                      className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors cursor-pointer ${
-                        item.isActive
-                          ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
-                          : "bg-slate-100 text-slate-500 hover:bg-slate-200"
-                      }`}
-                    >
-                      {item.isActive ? "Đang bật" : "Đã tắt"}
-                    </button>
-
-                    <button
-                      onClick={() => handleEdit(item)}
-                      className="p-1.5 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
-                      title="Chỉnh sửa"
-                    >
-                      <PencilSquareIcon className="w-4 h-4" />
-                    </button>
-
-                    <button
-                      onClick={() => handleOpenDeleteModal(item)}
-                      className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                      title="Xóa"
-                    >
-                      <TrashIcon className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 text-[11px] bg-slate-50 p-2.5 rounded-lg">
-                  <div>
-                    <span className="text-slate-400 block text-[10px]">
-                      MỨC GIẢM
-                    </span>
-                    <span className="font-bold text-slate-900">
-                      {item.discountType === "PERCENT"
-                        ? `${item.discountValue}%`
-                        : `${item.discountValue.toLocaleString("vi-VN")} đ`}
-                    </span>
-                    {item.maxDiscountAmount && (
-                      <div className="text-[10px] text-slate-400">
-                        Tối đa {item.maxDiscountAmount.toLocaleString("vi-VN")}{" "}
-                        đ
-                      </div>
-                    )}
-                  </div>
-
-                  <div>
-                    <span className="text-slate-400 block text-[10px]">
-                      ĐƠN TỐI THIỂU
-                    </span>
-                    <span className="font-medium text-slate-800">
-                      {item.minOrderAmount
-                        ? `${item.minOrderAmount.toLocaleString("vi-VN")} đ`
-                        : "0 đ"}
-                    </span>
-                  </div>
-
-                  <div>
-                    <span className="text-slate-400 block text-[10px]">
-                      LƯỢT SỬ DỤNG
-                    </span>
-                    <span className="font-bold text-slate-900">
-                      {item.usedCount}
-                    </span>
-                    <span className="text-slate-400">
-                      /{item.usageLimit ? item.usageLimit : "∞"}
-                    </span>
-                  </div>
-
-                  <div>
-                    <span className="text-slate-400 block text-[10px]">
-                      THỜI HẠN
-                    </span>
-                    <span className="text-[10px] text-slate-600 block">
-                      {new Date(item.startDate).toLocaleDateString("vi-VN")} -{" "}
-                      {new Date(item.endDate).toLocaleDateString("vi-VN")}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-
-        <div className="hidden lg:block overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-semibold">
-              <tr>
-                <th className="px-4 py-3.5 whitespace-nowrap">
-                  Mã & Tên Voucher
-                </th>
-                <th className="px-4 py-3.5 whitespace-nowrap">
-                  Loại & Giá trị giảm
-                </th>
-                <th className="px-4 py-3.5 whitespace-nowrap">Đơn tối thiểu</th>
-                <th className="px-4 py-3.5 whitespace-nowrap">Lượt sử dụng</th>
-                <th className="px-4 py-3.5 whitespace-nowrap">Thời hạn</th>
-                <th className="px-4 py-3.5 text-center whitespace-nowrap">
-                  Trạng thái
-                </th>
-                <th className="px-4 py-3.5 text-right whitespace-nowrap">
-                  Thao tác
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-slate-700">
-              {loading ? (
-                Array.from({ length: 5 }).map((_, i) => (
-                  <tr key={i} className="animate-pulse">
-                    <td className="px-4 py-4">
-                      <div className="h-4 bg-slate-100 rounded w-32" />
-                    </td>
-                    <td className="px-4 py-4">
-                      <div className="h-4 bg-slate-100 rounded w-20" />
-                    </td>
-                    <td className="px-4 py-4">
-                      <div className="h-4 bg-slate-100 rounded w-16" />
-                    </td>
-                    <td className="px-4 py-4">
-                      <div className="h-4 bg-slate-100 rounded w-16" />
-                    </td>
-                    <td className="px-4 py-4">
-                      <div className="h-4 bg-slate-100 rounded w-24" />
-                    </td>
-                    <td className="px-4 py-4">
-                      <div className="h-4 bg-slate-100 rounded w-12 mx-auto" />
-                    </td>
-                    <td className="px-4 py-4">
-                      <div className="h-4 bg-slate-100 rounded w-16 ml-auto" />
-                    </td>
-                  </tr>
-                ))
-              ) : vouchers.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="px-4 py-8 text-center text-slate-400"
-                  >
-                    Chưa có Voucher nào phù hợp.
-                  </td>
-                </tr>
-              ) : (
-                vouchers.map((item) => (
-                  <tr
-                    key={item.id}
-                    className="hover:bg-slate-50/80 transition-colors"
-                  >
-                    <td className="px-4 py-3.5 whitespace-nowrap">
-                      <div className="font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md inline-block">
-                        {item.code}
-                      </div>
-                      <div className="font-semibold text-slate-900 mt-1 line-clamp-1">
-                        {item.title}
-                      </div>
-                    </td>
-
-                    <td className="px-4 py-3.5 whitespace-nowrap">
-                      <span className="font-bold text-slate-900">
-                        {item.discountType === "PERCENT"
-                          ? `${item.discountValue}%`
-                          : `${item.discountValue.toLocaleString("vi-VN")} đ`}
-                      </span>
-                      {item.maxDiscountAmount && (
-                        <div className="text-[10px] text-slate-400">
-                          Tối đa{" "}
-                          {item.maxDiscountAmount.toLocaleString("vi-VN")} đ
-                        </div>
-                      )}
-                    </td>
-
-                    <td className="px-4 py-3.5 font-medium whitespace-nowrap">
-                      {item.minOrderAmount
-                        ? `${item.minOrderAmount.toLocaleString("vi-VN")} đ`
-                        : "0 đ"}
-                    </td>
-
-                    <td className="px-4 py-3.5 whitespace-nowrap">
-                      <span className="font-bold text-slate-900">
-                        {item.usedCount}
-                      </span>
-                      <span className="text-slate-400">
-                        /{item.usageLimit ? item.usageLimit : "∞"}
-                      </span>
-                    </td>
-
-                    <td className="px-4 py-3.5 text-[11px] text-slate-500 whitespace-nowrap">
-                      <div>
-                        Từ:{" "}
-                        {new Date(item.startDate).toLocaleDateString("vi-VN")}
-                      </div>
-                      <div>
-                        Đến:{" "}
-                        {new Date(item.endDate).toLocaleDateString("vi-VN")}
-                      </div>
-                    </td>
-
-                    <td className="px-4 py-3.5 text-center whitespace-nowrap">
-                      <button
-                        onClick={() => handleToggleActive(item)}
-                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors cursor-pointer ${
-                          item.isActive
-                            ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
-                            : "bg-slate-100 text-slate-500 hover:bg-slate-200"
-                        }`}
-                      >
-                        {item.isActive ? "Đang bật" : "Đã tắt"}
-                      </button>
-                    </td>
-
-                    <td className="px-4 py-3.5 text-right whitespace-nowrap">
-                      <div className="flex items-center justify-end gap-2">
-                        <button
-                          onClick={() => handleEdit(item)}
-                          className="p-1.5 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
-                          title="Chỉnh sửa"
-                        >
-                          <PencilSquareIcon className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleOpenDeleteModal(item)}
-                          className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                          title="Xóa"
-                        >
-                          <TrashIcon className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {totalPages > 1 && (
-          <div className="p-4 border-t border-slate-100 flex justify-between items-center text-xs text-slate-500">
-            <span>Tổng số: {totalElements} Voucher</span>
-            <Pagination
-              currentPage={page}
-              totalPages={totalPages}
-              onPageChange={(p) => setPage(p)}
-            />
-          </div>
-        )}
-      </div>
+      <VoucherTable
+        vouchers={vouchers}
+        loading={loading}
+        page={page}
+        totalPages={totalPages}
+        totalElements={totalElements}
+        onPageChange={(p) => setPage(p)}
+        onEdit={handleEdit}
+        onDelete={handleOpenDeleteModal}
+        onToggleActive={handleToggleActive}
+      />
 
       <VoucherModal
         isOpen={isModalOpen}

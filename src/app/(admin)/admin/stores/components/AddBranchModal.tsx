@@ -13,12 +13,22 @@ import {
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 
+export interface BranchFormErrors {
+  name?: string;
+  address?: string;
+  phone?: string;
+  deliveryRadiusKm?: string;
+  coordinates?: string;
+  openingHours?: string;
+}
+
 interface AddBranchModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialData?: AdminBranchItem | null;
   existingBranches?: AdminBranchItem[];
-  onSave: (payload: SaveAdminBranchRequest) => void;
+  onSave: (payload: SaveAdminBranchRequest) => Promise<void> | void;
+  serverErrors?: BranchFormErrors;
 }
 
 const DAYS_OF_WEEK = [
@@ -63,6 +73,19 @@ const sanitizeBranchAddress = (value: string) =>
 
 const sanitizePhone = (value: string) => value.replace(/\D/g, "").slice(0, 10);
 
+const sanitizeDeliveryRadiusInput = (value: string): string => {
+  const digits = value.replace(/\D/g, "");
+  if (!digits) return "";
+  const parsed = parseInt(digits, 10);
+  if (Number.isNaN(parsed) || parsed <= 0) return "";
+  return String(Math.min(40, parsed));
+};
+
+const clampDeliveryRadius = (value: number): number => {
+  if (!Number.isFinite(value) || value < 1) return 1;
+  return Math.min(40, Math.round(value));
+};
+
 const parseTimeRange = (range?: string): { open: string; close: string } => {
   if (!range) return { open: "07:00", close: "22:00" };
   const parts = range.split("-").map((s) => s.trim());
@@ -91,7 +114,7 @@ const buildInitialFormState = (
       lat: initialData.lat,
       lng: initialData.lng,
       phone: sanitizePhone(initialData.phone),
-      deliveryRadiusKm: initialData.deliveryRadiusKm,
+      deliveryRadiusKm: clampDeliveryRadius(initialData.deliveryRadiusKm),
       isWarehouse: initialData.isWarehouse,
       openingHours: mergedHours,
       status: initialData.status,
@@ -117,6 +140,7 @@ export default function AddBranchModal({
   initialData,
   existingBranches = [],
   onSave,
+  serverErrors,
 }: AddBranchModalProps) {
   const isNameComposingRef = useRef(false);
   const isAddressComposingRef = useRef(false);
@@ -124,23 +148,47 @@ export default function AddBranchModal({
   const [formData, setFormData] = useState<SaveAdminBranchRequest>(() =>
     buildInitialFormState(initialData),
   );
+  const [radiusInput, setRadiusInput] = useState<string>(() =>
+    String(clampDeliveryRadius(initialData?.deliveryRadiusKm ?? 5)),
+  );
 
-  const [errors, setErrors] = useState<{
-    name?: string;
-    address?: string;
-    phone?: string;
-    coordinates?: string;
-    openingHours?: string;
-  }>({});
+  const [errors, setErrors] = useState<BranchFormErrors>({});
 
   useEffect(() => {
     if (!isOpen) return;
+    const nextState = buildInitialFormState(initialData);
     setErrors({});
-    setFormData(buildInitialFormState(initialData));
+    setFormData(nextState);
+    setRadiusInput(String(nextState.deliveryRadiusKm));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialData?.id, isOpen]);
 
+  useEffect(() => {
+    if (serverErrors && Object.keys(serverErrors).length > 0) {
+      setErrors((prev) => ({ ...prev, ...serverErrors }));
+    }
+  }, [serverErrors]);
+
   if (!isOpen) return null;
+
+  const getDuplicateNameError = (rawName: string): string | undefined => {
+    const cleaned = sanitizeBranchName(rawName).trim().replace(/\s+/g, " ");
+    if (!cleaned) return undefined;
+
+    const normalizedName = normalizeCompareText(cleaned);
+    const otherBranches = existingBranches.filter(
+      (b) => !initialData || b.id !== initialData.id,
+    );
+
+    const duplicateBranch = otherBranches.find(
+      (b) => normalizeCompareText(b.name) === normalizedName,
+    );
+
+    if (duplicateBranch) {
+      return `Tên chi nhánh "${cleaned}" đã tồn tại. Vui lòng nhập tên khác.`;
+    }
+    return undefined;
+  };
 
   const handleDayTimeChange = (
     dayKey: string,
@@ -181,23 +229,73 @@ export default function AddBranchModal({
   };
 
   const validateForm = (dataToCheck: SaveAdminBranchRequest): boolean => {
-    const newErrors: {
-      name?: string;
-      address?: string;
-      phone?: string;
-      coordinates?: string;
-      openingHours?: string;
-    } = {};
+    const newErrors: BranchFormErrors = {};
 
-    const normalizedName = normalizeCompareText(dataToCheck.name);
-    const normalizedAddress = normalizeCompareText(dataToCheck.address);
+    const trimmedName = dataToCheck.name.trim();
+    const trimmedAddress = dataToCheck.address.trim();
+    const trimmedPhone = dataToCheck.phone.trim();
+
+    const normalizedName = normalizeCompareText(trimmedName);
+    const normalizedAddress = normalizeCompareText(trimmedAddress);
     const currentLat = Number(dataToCheck.lat);
     const currentLng = Number(dataToCheck.lng);
 
-    if (!/^\d{10}$/.test(dataToCheck.phone)) {
+    const otherBranches = existingBranches.filter(
+      (b) => !initialData || b.id !== initialData.id,
+    );
+
+    // 1. Validate Tên chi nhánh (không được trống + không được trùng)
+    if (!trimmedName) {
+      newErrors.name = "Vui lòng nhập tên chi nhánh.";
+    } else {
+      const duplicateNameBranch = otherBranches.find(
+        (b) => normalizeCompareText(b.name) === normalizedName,
+      );
+      if (duplicateNameBranch) {
+        newErrors.name = `Tên chi nhánh "${trimmedName}" đã tồn tại. Vui lòng nhập tên khác.`;
+      }
+    }
+
+    // 2. Validate Địa chỉ chi tiết (không được trống + không trùng)
+    if (!trimmedAddress) {
+      newErrors.address = "Vui lòng nhập địa chỉ chi tiết.";
+    } else {
+      const duplicateAddressBranch = otherBranches.find(
+        (b) => normalizeCompareText(b.address) === normalizedAddress,
+      );
+      if (duplicateAddressBranch) {
+        newErrors.address = `Địa chỉ này đã trùng với chi nhánh "${duplicateAddressBranch.name}".`;
+      }
+    }
+
+    // 3. Validate Số điện thoại (không được trống + đúng 10 chữ số)
+    if (!trimmedPhone) {
+      newErrors.phone = "Vui lòng nhập số điện thoại.";
+    } else if (!/^\d{10}$/.test(trimmedPhone)) {
       newErrors.phone = "Số điện thoại phải gồm đúng 10 chữ số.";
     }
 
+    // 4. Validate Bán kính giao hàng (1 - 40 km)
+    if (
+      !Number.isInteger(dataToCheck.deliveryRadiusKm) ||
+      dataToCheck.deliveryRadiusKm < 1 ||
+      dataToCheck.deliveryRadiusKm > 40
+    ) {
+      newErrors.deliveryRadiusKm =
+        "Bán kính giao hàng phải là số nguyên từ 1 đến 40 km.";
+    }
+
+    // 5. Validate Tọa độ
+    const duplicateCoordBranch = otherBranches.find(
+      (b) =>
+        Math.abs(Number(b.lat) - currentLat) < 1e-6 &&
+        Math.abs(Number(b.lng) - currentLng) < 1e-6,
+    );
+    if (duplicateCoordBranch) {
+      newErrors.coordinates = `Tọa độ (${currentLat}, ${currentLng}) trùng với chi nhánh "${duplicateCoordBranch.name}".`;
+    }
+
+    // 6. Validate Giờ hoạt động
     if (dataToCheck.openingHours) {
       for (const day of DAYS_OF_WEEK) {
         const { open, close } = parseTimeRange(
@@ -210,41 +308,16 @@ export default function AddBranchModal({
       }
     }
 
-    const otherBranches = existingBranches.filter(
-      (b) => !initialData || b.id !== initialData.id,
-    );
-
-    const duplicateNameBranch = otherBranches.find(
-      (b) => normalizeCompareText(b.name) === normalizedName,
-    );
-    if (duplicateNameBranch) {
-      newErrors.name = `Tên chi nhánh "${dataToCheck.name}" đã tồn tại trong hệ thống.`;
-    }
-
-    const duplicateAddressBranch = otherBranches.find(
-      (b) => normalizeCompareText(b.address) === normalizedAddress,
-    );
-    if (duplicateAddressBranch) {
-      newErrors.address = `Địa chỉ này đã trùng với chi nhánh "${duplicateAddressBranch.name}".`;
-    }
-
-    const duplicateCoordBranch = otherBranches.find(
-      (b) =>
-        Math.abs(Number(b.lat) - currentLat) < 1e-6 &&
-        Math.abs(Number(b.lng) - currentLng) < 1e-6,
-    );
-    if (duplicateCoordBranch) {
-      newErrors.coordinates = `Tọa độ (${currentLat}, ${currentLng}) trùng với chi nhánh "${duplicateCoordBranch.name}".`;
-    }
-
     setErrors(newErrors);
 
     const firstError =
       newErrors.name ||
       newErrors.address ||
       newErrors.phone ||
+      newErrors.deliveryRadiusKm ||
       newErrors.coordinates ||
       newErrors.openingHours;
+
     if (firstError) {
       showToast.error(firstError);
       return false;
@@ -253,8 +326,14 @@ export default function AddBranchModal({
     return true;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    const parsedRadius = parseInt(radiusInput, 10);
+    const validRadius =
+      !radiusInput || Number.isNaN(parsedRadius)
+        ? 0
+        : clampDeliveryRadius(parsedRadius);
 
     const cleanedPayload: SaveAdminBranchRequest = {
       ...formData,
@@ -263,31 +342,16 @@ export default function AddBranchModal({
         .trim()
         .replace(/\s+/g, " "),
       phone: sanitizePhone(formData.phone),
+      deliveryRadiusKm: validRadius,
     };
 
     setFormData(cleanedPayload);
-
-    if (!cleanedPayload.name) {
-      setErrors((prev) => ({
-        ...prev,
-        name: "Tên chi nhánh không hợp lệ hoặc chỉ chứa ký tự đặc biệt.",
-      }));
-      return;
-    }
-
-    if (!cleanedPayload.address) {
-      setErrors((prev) => ({
-        ...prev,
-        address: "Vui lòng nhập địa chỉ chi tiết.",
-      }));
-      return;
-    }
 
     if (!validateForm(cleanedPayload)) {
       return;
     }
 
-    onSave(cleanedPayload);
+    await onSave(cleanedPayload);
   };
 
   return (
@@ -320,6 +384,7 @@ export default function AddBranchModal({
 
         {/* Nội dung cuộn mượt */}
         <form
+          noValidate
           onSubmit={handleSubmit}
           className="flex-1 overflow-y-auto px-5 py-4 space-y-4 text-xs"
         >
@@ -337,7 +402,6 @@ export default function AddBranchModal({
               <input
                 type="text"
                 maxLength={150}
-                required
                 value={formData.name}
                 onCompositionStart={() => {
                   isNameComposingRef.current = true;
@@ -346,6 +410,10 @@ export default function AddBranchModal({
                   isNameComposingRef.current = false;
                   const sanitized = sanitizeBranchName(e.currentTarget.value);
                   setFormData((prev) => ({ ...prev, name: sanitized }));
+                  setErrors((prev) => ({
+                    ...prev,
+                    name: getDuplicateNameError(sanitized),
+                  }));
                 }}
                 onChange={(e) => {
                   const rawValue = e.target.value;
@@ -353,20 +421,37 @@ export default function AddBranchModal({
                     ? rawValue.slice(0, 150)
                     : sanitizeBranchName(rawValue);
                   setFormData({ ...formData, name: nextValue });
-                  if (errors.name) setErrors({ ...errors, name: undefined });
-                }}
-                onBlur={() => {
-                  setFormData((prev) => ({
+                  setErrors((prev) => ({
                     ...prev,
-                    name: sanitizeBranchName(prev.name)
-                      .trim()
-                      .replace(/\s+/g, " "),
+                    name: isNameComposingRef.current
+                      ? undefined
+                      : getDuplicateNameError(nextValue),
                   }));
                 }}
-                className={`w-full px-3 py-2 border rounded-lg focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 transition-all ${
+                onBlur={() => {
+                  const cleanedName = sanitizeBranchName(formData.name)
+                    .trim()
+                    .replace(/\s+/g, " ");
+                  setFormData((prev) => ({
+                    ...prev,
+                    name: cleanedName,
+                  }));
+                  if (!cleanedName) {
+                    setErrors((prev) => ({
+                      ...prev,
+                      name: "Vui lòng nhập tên chi nhánh.",
+                    }));
+                  } else {
+                    setErrors((prev) => ({
+                      ...prev,
+                      name: getDuplicateNameError(cleanedName),
+                    }));
+                  }
+                }}
+                className={`w-full px-3 py-2 border rounded-lg focus:outline-hidden focus:ring-2 transition-all ${
                   errors.name
-                    ? "border-rose-500 bg-rose-50/30"
-                    : "border-slate-200"
+                    ? "border-rose-500 bg-rose-50/30 focus:ring-rose-500/20 focus:border-rose-600"
+                    : "border-slate-200 focus:ring-emerald-500/20 focus:border-emerald-600"
                 }`}
                 placeholder="VD: UrbanMart Cầu Giấy"
               />
@@ -389,7 +474,6 @@ export default function AddBranchModal({
               <input
                 type="text"
                 maxLength={255}
-                required
                 value={formData.address}
                 onCompositionStart={() => {
                   isAddressComposingRef.current = true;
@@ -407,21 +491,29 @@ export default function AddBranchModal({
                     ? rawValue.slice(0, 255)
                     : sanitizeBranchAddress(rawValue);
                   setFormData({ ...formData, address: nextValue });
-                  if (errors.address)
+                  if (errors.address) {
                     setErrors({ ...errors, address: undefined });
+                  }
                 }}
                 onBlur={() => {
+                  const cleanedAddress = sanitizeBranchAddress(formData.address)
+                    .trim()
+                    .replace(/\s+/g, " ");
                   setFormData((prev) => ({
                     ...prev,
-                    address: sanitizeBranchAddress(prev.address)
-                      .trim()
-                      .replace(/\s+/g, " "),
+                    address: cleanedAddress,
                   }));
+                  if (!cleanedAddress) {
+                    setErrors((prev) => ({
+                      ...prev,
+                      address: "Vui lòng nhập địa chỉ chi tiết.",
+                    }));
+                  }
                 }}
-                className={`w-full px-3 py-2 border rounded-lg focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 transition-all ${
+                className={`w-full px-3 py-2 border rounded-lg focus:outline-hidden focus:ring-2 transition-all ${
                   errors.address
-                    ? "border-rose-500 bg-rose-50/30"
-                    : "border-slate-200"
+                    ? "border-rose-500 bg-rose-50/30 focus:ring-rose-500/20 focus:border-rose-600"
+                    : "border-slate-200 focus:ring-emerald-500/20 focus:border-emerald-600"
                 }`}
                 placeholder="VD: 122 Đường Cầu Giấy, P. Quan Hoa, Cầu Giấy"
               />
@@ -446,18 +538,31 @@ export default function AddBranchModal({
                   type="tel"
                   inputMode="numeric"
                   maxLength={10}
-                  required
                   value={formData.phone}
                   onChange={(e) => {
                     const digitsOnly = sanitizePhone(e.target.value);
                     setFormData({ ...formData, phone: digitsOnly });
-                    if (errors.phone)
+                    if (errors.phone) {
                       setErrors({ ...errors, phone: undefined });
+                    }
                   }}
-                  className={`w-full px-3 py-2 border rounded-lg focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 transition-all ${
+                  onBlur={() => {
+                    if (!formData.phone.trim()) {
+                      setErrors((prev) => ({
+                        ...prev,
+                        phone: "Vui lòng nhập số điện thoại.",
+                      }));
+                    } else if (!/^\d{10}$/.test(formData.phone)) {
+                      setErrors((prev) => ({
+                        ...prev,
+                        phone: "Số điện thoại phải gồm đúng 10 chữ số.",
+                      }));
+                    }
+                  }}
+                  className={`w-full px-3 py-2 border rounded-lg focus:outline-hidden focus:ring-2 transition-all ${
                     errors.phone
-                      ? "border-rose-500 bg-rose-50/30"
-                      : "border-slate-200"
+                      ? "border-rose-500 bg-rose-50/30 focus:ring-rose-500/20 focus:border-rose-600"
+                      : "border-slate-200 focus:ring-emerald-500/20 focus:border-emerald-600"
                   }`}
                   placeholder="0243833999"
                 />
@@ -471,48 +576,64 @@ export default function AddBranchModal({
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="block font-semibold text-slate-700">
-                    Bán kính giao hàng (km)
+                    Bán kính giao hàng (km){" "}
+                    <span className="text-rose-500">*</span>
                   </label>
                   <span className="text-[11px] text-slate-400">
-                    Tối đa 40km
+                    Từ 1 - 40km
                   </span>
                 </div>
                 <input
-                  type="number"
-                  min="0"
-                  max="40"
-                  step="1"
-                  value={
-                    formData.deliveryRadiusKm === 0
-                      ? ""
-                      : formData.deliveryRadiusKm
-                  }
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={2}
+                  value={radiusInput}
                   onChange={(e) => {
-                    const val = e.target.value;
-                    if (val === "") {
-                      setFormData({ ...formData, deliveryRadiusKm: 0 });
-                    } else {
-                      const num = Math.min(
-                        40,
-                        Math.max(0, parseInt(val, 10) || 0),
-                      );
-                      setFormData({ ...formData, deliveryRadiusKm: num });
+                    const sanitized = sanitizeDeliveryRadiusInput(
+                      e.target.value,
+                    );
+                    setRadiusInput(sanitized);
+                    setFormData((prev) => ({
+                      ...prev,
+                      deliveryRadiusKm: sanitized ? Number(sanitized) : 0,
+                    }));
+                    if (errors.deliveryRadiusKm) {
+                      setErrors((prev) => ({
+                        ...prev,
+                        deliveryRadiusKm: undefined,
+                      }));
                     }
                   }}
-                  onKeyDown={(e) => {
-                    if (
-                      e.key === "-" ||
-                      e.key === "+" ||
-                      e.key === "." ||
-                      e.key === "," ||
-                      e.key === "e" ||
-                      e.key === "E"
-                    ) {
-                      e.preventDefault();
+                  onBlur={() => {
+                    const parsed = parseInt(radiusInput, 10);
+                    const clamped =
+                      !radiusInput || Number.isNaN(parsed)
+                        ? 1
+                        : clampDeliveryRadius(parsed);
+                    setRadiusInput(String(clamped));
+                    setFormData((prev) => ({
+                      ...prev,
+                      deliveryRadiusKm: clamped,
+                    }));
+                    if (errors.deliveryRadiusKm) {
+                      setErrors((prev) => ({
+                        ...prev,
+                        deliveryRadiusKm: undefined,
+                      }));
                     }
                   }}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 transition-all"
+                  placeholder="1 - 40"
+                  className={`w-full px-3 py-2 border rounded-lg focus:outline-hidden focus:ring-2 transition-all ${
+                    errors.deliveryRadiusKm
+                      ? "border-rose-500 bg-rose-50/30 focus:ring-rose-500/20 focus:border-rose-600"
+                      : "border-slate-200 focus:ring-emerald-500/20 focus:border-emerald-600"
+                  }`}
                 />
+                {errors.deliveryRadiusKm && (
+                  <p className="text-[11px] text-rose-600 mt-1 font-medium">
+                    {errors.deliveryRadiusKm}
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -531,7 +652,6 @@ export default function AddBranchModal({
                 <input
                   type="number"
                   step="any"
-                  required
                   value={formData.lat}
                   onChange={(e) => {
                     setFormData({ ...formData, lat: Number(e.target.value) });
@@ -552,7 +672,6 @@ export default function AddBranchModal({
                 <input
                   type="number"
                   step="any"
-                  required
                   value={formData.lng}
                   onChange={(e) => {
                     setFormData({ ...formData, lng: Number(e.target.value) });
@@ -574,7 +693,7 @@ export default function AddBranchModal({
             )}
           </div>
 
-          {/* Nhóm 3: Giờ hoạt động (Fix tràn khung) */}
+          {/* Nhóm 3: Giờ hoạt động */}
           <div className="border border-slate-200/80 rounded-xl p-3 bg-slate-50/50 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 font-semibold text-slate-700">

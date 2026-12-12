@@ -23,8 +23,33 @@ const STATUSES: BranchOrderStatus[] = [
   "CANCELLED",
 ];
 
+const formatLocalDateInput = (date: Date): string => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
+const getOffsetDateString = (daysOffset: number): string => {
+  const target = new Date();
+  target.setDate(target.getDate() + daysOffset);
+  return formatLocalDateInput(target);
+};
+
+const formatDisplayDateShort = (isoDate: string): string => {
+  const parts = isoDate.split("-");
+  if (parts.length !== 3) return isoDate;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+};
+
 export default function BranchOrderManagementPage() {
   const [branchId, setBranchId] = useState<string>("");
+
+  const todayStr = useMemo(() => getOffsetDateString(0), []);
+  const minDateStr = useMemo(() => getOffsetDateString(-7), []);
+  const [selectedDate, setSelectedDate] = useState<string>(() =>
+    getOffsetDateString(0),
+  );
 
   useEffect(() => {
     let resolvedId = localStorage.getItem("branchId") || "";
@@ -48,7 +73,6 @@ export default function BranchOrderManagementPage() {
   const [totalPages, setTotalPages] = useState<number>(1);
   const [totalElements, setTotalElements] = useState<number>(0);
 
-  // State riêng cho số liệu thống kê để không bị nháy "..." khi lọc hay làm mới bảng
   const [metricsLoading, setMetricsLoading] = useState<boolean>(true);
   const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
   const [totalRevenue, setTotalRevenue] = useState<number>(0);
@@ -63,46 +87,46 @@ export default function BranchOrderManagementPage() {
         setMetricsLoading(true);
       }
       try {
-        const [totalResult, ...statusResults] = await Promise.allSettled([
-          branchOrderService.getBranchOrders(branchId, { size: 1 }),
-          ...STATUSES.map((st) =>
-            branchOrderService.getBranchOrders(branchId, {
-              status: st,
-              size: st === "COMPLETED" ? 100 : 1,
-            }),
-          ),
-        ]);
+        const res = await branchOrderService.getBranchOrders(branchId, {
+          fromDate: selectedDate,
+          toDate: selectedDate,
+          page: 0,
+          size: 100,
+        });
+
+        const dailyOrders = res?.data?.content || [];
+        const totalInDay = res?.data?.totalElements ?? dailyOrders.length;
 
         const countsMap: Record<string, number> = {
-          ALL:
-            totalResult.status === "fulfilled"
-              ? totalResult.value?.data?.totalElements || 0
-              : 0,
+          ALL: totalInDay,
+          PENDING: 0,
+          PROCESSING: 0,
+          READY_FOR_PICKUP: 0,
+          SHIPPING: 0,
+          DELIVERY_FAILED: 0,
+          COMPLETED: 0,
+          CANCELLED: 0,
         };
 
-        STATUSES.forEach((st, index) => {
-          const res = statusResults[index];
-          if (res.status === "fulfilled" && res.value?.data) {
-            countsMap[st] = res.value.data.totalElements || 0;
+        let revenue = 0;
 
-            if (st === "COMPLETED") {
-              const completedOrders = res.value.data.content || [];
-              const revenue = completedOrders
-                .filter((item) => item.status === "COMPLETED")
-                .reduce((sum, item) => sum + (item.totalAmount || 0), 0);
-              setTotalRevenue(revenue);
-            }
-          } else {
-            countsMap[st] = 0;
-            if (st === "COMPLETED") {
-              setTotalRevenue(0);
-            }
+        dailyOrders.forEach((order) => {
+          const isCompletedOrder =
+            order.status === "COMPLETED" ||
+            order.status === "DELIVERED_PENDING_CONFIRMATION";
+
+          if (isCompletedOrder) {
+            countsMap["COMPLETED"] = (countsMap["COMPLETED"] || 0) + 1;
+            revenue += order.totalAmount || 0;
+          } else if (countsMap[order.status] !== undefined) {
+            countsMap[order.status] += 1;
           }
         });
 
         setStatusCounts(countsMap);
+        setTotalRevenue(revenue);
 
-        if (typeof window !== "undefined") {
+        if (typeof window !== "undefined" && selectedDate === todayStr) {
           window.dispatchEvent(
             new CustomEvent("branch-order-status-synced", {
               detail: { pendingCount: countsMap["PENDING"] || 0 },
@@ -117,7 +141,7 @@ export default function BranchOrderManagementPage() {
         }
       }
     },
-    [branchId],
+    [branchId, selectedDate, todayStr],
   );
 
   const fetchOrders = useCallback(
@@ -131,6 +155,8 @@ export default function BranchOrderManagementPage() {
         const res = await branchOrderService.getBranchOrders(branchId, {
           status:
             activeTab === "ALL" ? undefined : (activeTab as BranchOrderStatus),
+          fromDate: selectedDate,
+          toDate: selectedDate,
           page: trimmedSearch ? 0 : page,
           size: trimmedSearch ? 100 : 15,
         });
@@ -151,17 +177,17 @@ export default function BranchOrderManagementPage() {
         }
       }
     },
-    [branchId, activeTab, page, searchQuery],
+    [branchId, activeTab, page, searchQuery, selectedDate],
   );
 
-  // Chỉ tải thống kê 1 lần khi khởi tạo chi nhánh
+  // Tải lại thẻ thống kê khi khởi tạo chi nhánh hoặc khi người dùng chọn ngày khác
   useEffect(() => {
     if (branchId) {
       fetchStatusCounts({ initial: true });
     }
   }, [branchId, fetchStatusCounts]);
 
-  // Chỉ tải lại bảng đơn hàng khi chuyển tab lọc, đổi trang hoặc tìm kiếm
+  // Tải lại bảng đơn hàng khi chuyển tab lọc, đổi trang, tìm kiếm hoặc đổi ngày
   useEffect(() => {
     if (branchId) {
       fetchOrders();
@@ -198,6 +224,11 @@ export default function BranchOrderManagementPage() {
     };
   }, [branchId, fetchOrders, fetchStatusCounts]);
 
+  const handleDateChange = (nextDate: string) => {
+    setSelectedDate(nextDate);
+    setPage(0);
+  };
+
   const filteredOrders = useMemo(() => {
     const keyword = searchQuery.trim().toLowerCase();
     if (!keyword) return orders;
@@ -212,6 +243,10 @@ export default function BranchOrderManagementPage() {
     <div className="p-4 sm:p-6 bg-slate-50 min-h-screen text-slate-800 space-y-6">
       <div className="max-w-[1600px] mx-auto space-y-6">
         <BranchHeader
+          selectedDate={selectedDate}
+          minDate={minDateStr}
+          maxDate={todayStr}
+          onDateChange={handleDateChange}
           onRefresh={handleRefreshTableOnly}
           isRefreshing={loading}
         />
@@ -222,6 +257,8 @@ export default function BranchOrderManagementPage() {
           processingCount={statusCounts["PROCESSING"] || 0}
           readyCount={statusCounts["READY_FOR_PICKUP"] || 0}
           totalRevenue={totalRevenue}
+          selectedDateLabel={formatDisplayDateShort(selectedDate)}
+          isToday={selectedDate === todayStr}
           isLoading={metricsLoading}
         />
 

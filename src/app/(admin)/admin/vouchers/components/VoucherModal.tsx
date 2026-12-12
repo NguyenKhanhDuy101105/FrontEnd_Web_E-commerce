@@ -140,6 +140,35 @@ interface FormErrors {
   endDate?: string;
 }
 
+const validateLimits = (
+  usageLimitStr: string,
+  userLimitStr: string,
+): Pick<FormErrors, "usageLimit" | "userLimit"> => {
+  const limitErrors: Pick<FormErrors, "usageLimit" | "userLimit"> = {};
+
+  const hasUsageLimit = usageLimitStr.trim() !== "";
+  const usageLimitVal = Number(usageLimitStr);
+  const isUsageLimitValid =
+    hasUsageLimit && Number.isInteger(usageLimitVal) && usageLimitVal >= 1;
+
+  if (hasUsageLimit && !isUsageLimitValid) {
+    limitErrors.usageLimit =
+      "Tổng lượt dùng phải là số nguyên lớn hơn hoặc bằng 1";
+  }
+
+  const hasUserLimit = userLimitStr.trim() !== "";
+  const userLimitVal = hasUserLimit ? Number(userLimitStr) : 1;
+
+  if (hasUserLimit && (!Number.isInteger(userLimitVal) || userLimitVal < 1)) {
+    limitErrors.userLimit =
+      "Lượt/Khách hàng phải là số nguyên lớn hơn hoặc bằng 1";
+  } else if (isUsageLimitValid && userLimitVal > usageLimitVal) {
+    limitErrors.userLimit = "Lượt/Khách hàng không được lớn hơn tổng lượt dùng";
+  }
+
+  return limitErrors;
+};
+
 export default function VoucherModal({
   isOpen,
   onClose,
@@ -225,21 +254,9 @@ export default function VoucherModal({
       }
     }
 
-    if (data.usageLimit.trim() !== "") {
-      const usageLimitVal = Number(data.usageLimit);
-      if (!Number.isInteger(usageLimitVal) || usageLimitVal < 1) {
-        nextErrors.usageLimit =
-          "Tổng lượt dùng phải là số nguyên lớn hơn hoặc bằng 1";
-      }
-    }
-
-    if (data.userLimit.trim() !== "") {
-      const userLimitVal = Number(data.userLimit);
-      if (!Number.isInteger(userLimitVal) || userLimitVal < 1) {
-        nextErrors.userLimit =
-          "Lượt/Khách hàng phải là số nguyên lớn hơn hoặc bằng 1";
-      }
-    }
+    const limitErrors = validateLimits(data.usageLimit, data.userLimit);
+    if (limitErrors.usageLimit) nextErrors.usageLimit = limitErrors.usageLimit;
+    if (limitErrors.userLimit) nextErrors.userLimit = limitErrors.userLimit;
 
     const startDay = data.startDate.slice(0, 10);
     const endDay = data.endDate.slice(0, 10);
@@ -278,6 +295,32 @@ export default function VoucherModal({
     }));
   };
 
+  const handleUsageLimitChange = (newUsageLimit: string) => {
+    setFormData((prev) => ({
+      ...prev,
+      usageLimit: newUsageLimit,
+    }));
+    const limitErrors = validateLimits(newUsageLimit, formData.userLimit);
+    setErrors((prev) => ({
+      ...prev,
+      usageLimit: limitErrors.usageLimit,
+      userLimit: limitErrors.userLimit,
+    }));
+  };
+
+  const handleUserLimitChange = (newUserLimit: string) => {
+    setFormData((prev) => ({
+      ...prev,
+      userLimit: newUserLimit,
+    }));
+    const limitErrors = validateLimits(formData.usageLimit, newUserLimit);
+    setErrors((prev) => ({
+      ...prev,
+      usageLimit: limitErrors.usageLimit,
+      userLimit: limitErrors.userLimit,
+    }));
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -300,11 +343,9 @@ export default function VoucherModal({
       formData.discountType === "PERCENT" &&
       formData.maxDiscountAmount.trim() !== ""
         ? Number(formData.maxDiscountAmount)
-        : undefined;
+        : null;
     const parsedUsageLimit =
-      formData.usageLimit.trim() !== ""
-        ? Number(formData.usageLimit)
-        : undefined;
+      formData.usageLimit.trim() !== "" ? Number(formData.usageLimit) : null;
     const parsedUserLimit =
       formData.userLimit.trim() !== "" ? Number(formData.userLimit) : 1;
 
@@ -314,23 +355,23 @@ export default function VoucherModal({
       const startLocal = new Date(formData.startDate);
       const endLocal = new Date(formData.endDate);
 
-      const payload: SaveVoucherRequest = {
+      const payload = {
         code: normalizedCode,
         title: trimmedTitle,
         description: formData.description.trim(),
         discountType: formData.discountType,
         discountValue: Number(formData.discountValue),
-        maxDiscountAmount: parsedMaxDiscount ?? undefined,
+        maxDiscountAmount: parsedMaxDiscount,
         minOrderAmount: parsedMinOrder,
         startDate: startLocal.toISOString(),
         endDate: endLocal.toISOString(),
-        usageLimit: parsedUsageLimit ?? undefined,
+        usageLimit: parsedUsageLimit,
         userLimit: parsedUserLimit,
         isActive: formData.isActive,
         conditions: {
           isFirstOrder: formData.isFirstOrder,
         },
-      };
+      } as SaveVoucherRequest;
 
       if (isEdit && voucherToEdit) {
         const res = await adminVoucherService.updateVoucher(
@@ -350,9 +391,20 @@ export default function VoucherModal({
           onClose();
         }
       }
-    } catch (error) {
+    } catch (error: unknown) {
       console.error("Lỗi khi lưu Voucher:", error);
-      showToast.error("Không thể lưu Voucher. Vui lòng kiểm tra lại!");
+      let backendMsg = "Không thể lưu Voucher. Vui lòng kiểm tra lại!";
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "response" in error &&
+        (error as { response?: { data?: { message?: string } } }).response?.data
+          ?.message
+      ) {
+        backendMsg = (error as { response: { data: { message: string } } })
+          .response.data.message;
+      }
+      showToast.error(backendMsg);
     } finally {
       setLoading(false);
     }
@@ -362,6 +414,11 @@ export default function VoucherModal({
     formData.startDate && formData.startDate > todayMinDateTime
       ? formData.startDate
       : todayMinDateTime;
+
+  const parsedUsageLimitMax =
+    formData.usageLimit.trim() !== "" && Number(formData.usageLimit) >= 1
+      ? Number(formData.usageLimit)
+      : undefined;
 
   return (
     <div className="fixed inset-0 z-150 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
@@ -609,15 +666,7 @@ export default function VoucherModal({
                   type="number"
                   min={1}
                   value={formData.usageLimit}
-                  onChange={(e) => {
-                    setFormData({
-                      ...formData,
-                      usageLimit: e.target.value,
-                    });
-                    if (errors.usageLimit) {
-                      setErrors((prev) => ({ ...prev, usageLimit: undefined }));
-                    }
-                  }}
+                  onChange={(e) => handleUsageLimitChange(e.target.value)}
                   placeholder="Vô hạn"
                   className={`w-full px-3 py-2 text-sm border rounded-lg focus:ring-2 outline-none ${
                     errors.usageLimit
@@ -640,16 +689,9 @@ export default function VoucherModal({
                 <input
                   type="number"
                   min={1}
+                  max={parsedUsageLimitMax}
                   value={formData.userLimit}
-                  onChange={(e) => {
-                    setFormData({
-                      ...formData,
-                      userLimit: e.target.value,
-                    });
-                    if (errors.userLimit) {
-                      setErrors((prev) => ({ ...prev, userLimit: undefined }));
-                    }
-                  }}
+                  onChange={(e) => handleUserLimitChange(e.target.value)}
                   placeholder="1"
                   className={`w-full px-3 py-2 text-sm border rounded-lg focus:ring-2 outline-none ${
                     errors.userLimit

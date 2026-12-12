@@ -3,16 +3,29 @@
 import React, { useEffect, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
+import { InformationCircleIcon } from "@heroicons/react/24/outline";
 import {
   voucherService,
   CustomerVoucherItem,
 } from "@/src/services/customer/voucherService";
+import { useCart } from "@/src/context/CartContext";
+import { useBranch } from "@/src/context/BranchContext";
+import { isVoucherEligible } from "@/src/utils/voucherHelper";
 import { showToast } from "@/src/utils/toast";
+import VoucherDetailModal from "@/src/components/common/VoucherDetailModal";
+
+const VOUCHER_STORAGE_KEY = "checkout_selected_voucher";
+const VOUCHER_MANUAL_KEY = "checkout_voucher_manual";
 
 export default function VoucherShowcase() {
   const router = useRouter();
+  const { cartItems, refreshCart } = useCart();
+  const { branchId } = useBranch();
   const [vouchers, setVouchers] = useState<CustomerVoucherItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [applyingId, setApplyingId] = useState<string | null>(null);
+  const [detailVoucher, setDetailVoucher] =
+    useState<CustomerVoucherItem | null>(null);
 
   const calculateEffectiveValue = (v: CustomerVoucherItem): number => {
     if (v.discountType === "FIXED") {
@@ -50,10 +63,73 @@ export default function VoucherShowcase() {
     fetchVouchers();
   }, []);
 
-  const handleApplyVoucher = (code: string) => {
-    localStorage.setItem("applied_voucher_code", code);
-    showToast.success(`Đã chọn mã ${code}. Đang chuyển đến giỏ hàng...`);
-    router.push("/cart");
+  const handleApplyVoucher = async (voucher: CustomerVoucherItem) => {
+    if (applyingId) return;
+    setApplyingId(voucher.id);
+
+    try {
+      // Đảm bảo dữ liệu giỏ hàng mới nhất nếu context chưa kịp đồng bộ
+      if (cartItems.length === 0) {
+        await refreshCart();
+      }
+
+      const validItems = cartItems.filter((item) => {
+        if (branchId && item.branchId && item.branchId !== branchId) {
+          return false;
+        }
+        return typeof item.stock !== "number" || item.stock > 0;
+      });
+
+      if (validItems.length === 0) {
+        showToast.error(
+          "Giỏ hàng của bạn đang trống. Vui lòng thêm sản phẩm trước khi áp dụng voucher!",
+        );
+        return;
+      }
+
+      if (
+        voucher.isActive === false ||
+        voucher.status === "EXPIRED" ||
+        voucher.status === "EXHAUSTED" ||
+        voucher.status === "INACTIVE"
+      ) {
+        showToast.error("Mã giảm giá này hiện không còn khả dụng!");
+        return;
+      }
+
+      const cartTotal = validItems.reduce(
+        (sum, item) => sum + (item.subtotal || item.unitPrice * item.quantity),
+        0,
+      );
+
+      const minOrder = voucher.minOrderAmount ?? 0;
+      if (cartTotal < minOrder) {
+        const missing = minOrder - cartTotal;
+        showToast.error(
+          `Đơn hàng hiện tại (${cartTotal.toLocaleString("vi-VN")}đ) chưa đạt tối thiểu ${minOrder.toLocaleString("vi-VN")}đ. Vui lòng mua thêm ${missing.toLocaleString("vi-VN")}đ!`,
+        );
+        return;
+      }
+
+      if (!isVoucherEligible(voucher, cartTotal)) {
+        const reason =
+          voucher.ineligibilityReasons?.[0] ||
+          "Đơn hàng chưa đủ điều kiện áp dụng mã này!";
+        showToast.error(reason);
+        return;
+      }
+
+      localStorage.setItem(VOUCHER_STORAGE_KEY, JSON.stringify(voucher));
+      localStorage.setItem(VOUCHER_MANUAL_KEY, "true");
+      localStorage.removeItem("applied_voucher_code");
+
+      showToast.success(
+        `Đã áp dụng mã ${voucher.code}. Đang chuyển đến giỏ hàng...`,
+      );
+      router.push("/cart");
+    } finally {
+      setApplyingId(null);
+    }
   };
 
   const formatDate = (dateStr?: string) => {
@@ -88,7 +164,7 @@ export default function VoucherShowcase() {
             {Array.from({ length: 4 }).map((_, index) => (
               <div
                 key={index}
-                className="w-72 sm:w-80 h-24 bg-slate-100 rounded-xl shrink-0"
+                className="w-80 sm:w-88 h-24 bg-slate-100 rounded-xl shrink-0"
               />
             ))}
           </div>
@@ -98,12 +174,14 @@ export default function VoucherShowcase() {
               const formattedExpiry =
                 v.startDate && v.endDate
                   ? `HSD: ${formatDate(v.startDate)} - ${formatDate(v.endDate)}`
-                  : "HSD: Đang cập nhật";
+                  : v.endDate
+                    ? `HSD: ${formatDate(v.endDate)}`
+                    : "HSD: Đang cập nhật";
 
               return (
                 <div
                   key={v.id}
-                  className="relative w-72 sm:w-80 h-24 bg-white border border-slate-200 rounded-xl flex items-center overflow-hidden shrink-0 snap-start hover:border-emerald-500 hover:shadow-md transition-all duration-200 group"
+                  className="relative w-80 sm:w-88 h-24 bg-white border border-slate-200 rounded-xl flex items-center overflow-hidden shrink-0 snap-start hover:border-emerald-500 hover:shadow-md transition-all duration-200 group"
                 >
                   <div className="relative w-24 h-full bg-[#1d2b83] flex items-center justify-center p-2 shrink-0">
                     <div className="relative w-14 h-14 bg-white rounded-lg flex items-center justify-center overflow-hidden p-1 shadow-xs">
@@ -132,17 +210,30 @@ export default function VoucherShowcase() {
                       </p>
                     </div>
 
-                    <div className="flex items-end justify-between">
-                      <span className="text-[10px] text-slate-400 block truncate max-w-32.5">
+                    <div className="flex items-end justify-between gap-1.5">
+                      <span className="text-[10px] text-slate-400 block truncate">
                         {formattedExpiry}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => handleApplyVoucher(v.code)}
-                        className="px-2.5 py-1 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors cursor-pointer shadow-xs shrink-0"
-                      >
-                        Áp dụng
-                      </button>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setDetailVoucher(v)}
+                          className="text-[11px] font-semibold text-emerald-600 hover:text-emerald-800 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                        >
+                          <span>Chi tiết</span>
+                          <InformationCircleIcon className="w-3.5 h-3.5" />
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={applyingId === v.id}
+                          onClick={() => handleApplyVoucher(v)}
+                          className="px-2.5 py-1 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 rounded-lg transition-colors cursor-pointer shadow-xs"
+                        >
+                          {applyingId === v.id ? "Đang kiểm tra..." : "Áp dụng"}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -151,6 +242,16 @@ export default function VoucherShowcase() {
           </div>
         )}
       </div>
+
+      <VoucherDetailModal
+        isOpen={!!detailVoucher}
+        onClose={() => setDetailVoucher(null)}
+        voucher={detailVoucher}
+        onApply={(v) => {
+          setDetailVoucher(null);
+          handleApplyVoucher(v);
+        }}
+      />
     </section>
   );
 }

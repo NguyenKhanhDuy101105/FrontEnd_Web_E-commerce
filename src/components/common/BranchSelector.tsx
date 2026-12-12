@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useRouter, usePathname } from "next/navigation";
 import {
@@ -46,82 +46,88 @@ export default function BranchSelector() {
 
   const { isAuthenticated } = useAuthGuard();
 
-  const { selectedBranch, setSelectedBranch } = useBranch();
+  const { selectedBranch, setSelectedBranch, validateActiveBranch } =
+    useBranch();
 
   const [userAddress, setUserAddress] = useState<string>("Đang tải địa chỉ...");
   const [branches, setBranches] = useState<Branch[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
 
-  useEffect(() => {
-    const fetchLocationAndBranches = async () => {
-      if (!isAuthenticated) return;
+  const fetchLocationAndBranches = useCallback(async () => {
+    if (!isAuthenticated) return;
 
-      setLoading(true);
-      try {
-        const defaultAddr = await addressService.getDefaultAddress();
+    setLoading(true);
+    try {
+      const defaultAddr = await addressService.getDefaultAddress();
 
-        let latitude = 21.0537;
-        let longitude = 105.7351;
+      let latitude = 21.0537;
+      let longitude = 105.7351;
 
-        if (defaultAddr) {
-          const formattedAddress = [
+      if (defaultAddr) {
+        const formattedAddress = [
+          defaultAddr.line,
+          defaultAddr.ward,
+          defaultAddr.district,
+          defaultAddr.city,
+        ]
+          .filter(Boolean)
+          .join(", ");
+
+        setUserAddress(formattedAddress);
+
+        if (defaultAddr.lat && defaultAddr.lng) {
+          latitude = defaultAddr.lat;
+          longitude = defaultAddr.lng;
+        } else {
+          const coords = await getCoordinatesFromAddress(
             defaultAddr.line,
             defaultAddr.ward,
             defaultAddr.district,
             defaultAddr.city,
-          ]
-            .filter(Boolean)
-            .join(", ");
-
-          setUserAddress(formattedAddress);
-
-          if (defaultAddr.lat && defaultAddr.lng) {
-            latitude = defaultAddr.lat;
-            longitude = defaultAddr.lng;
-          } else {
-            const coords = await getCoordinatesFromAddress(
-              defaultAddr.line,
-              defaultAddr.ward,
-              defaultAddr.district,
-              defaultAddr.city,
-            );
-            if (coords.lat && coords.lng) {
-              latitude = coords.lat;
-              longitude = coords.lng;
-            }
+          );
+          if (coords.lat && coords.lng) {
+            latitude = coords.lat;
+            longitude = coords.lng;
           }
-        } else {
-          setUserAddress("Chưa thiết lập địa chỉ mặc định");
         }
-
-        const branchRes = await branchService.getNearbyBranches(
-          latitude,
-          longitude,
-          50,
-        );
-
-        if (branchRes.status === "success" && branchRes.data.length > 0) {
-          setBranches(branchRes.data);
-
-          if (!selectedBranch) {
-            setSelectedBranch(branchRes.data[0]);
-          }
-        } else {
-          setBranches([]);
-        }
-      } catch (error) {
-        console.error("Lỗi khi tải chi nhánh gần bạn:", error);
-      } finally {
-        setLoading(false);
+      } else {
+        setUserAddress("Chưa thiết lập địa chỉ mặc định");
       }
-    };
 
-    fetchLocationAndBranches();
-  }, [isAuthenticated, selectedBranch, setSelectedBranch]);
+      const branchRes = await branchService.getNearbyBranches(
+        latitude,
+        longitude,
+        50,
+      );
+
+      if (branchRes.status === "success" && branchRes.data.length > 0) {
+        const activeSortedBranches = [...branchRes.data]
+          .filter((b) => !b.status || b.status === "ACTIVE")
+          .sort(
+            (a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity),
+          );
+
+        setBranches(activeSortedBranches);
+        validateActiveBranch(activeSortedBranches);
+      } else {
+        setBranches([]);
+        validateActiveBranch([]);
+      }
+    } catch (error) {
+      console.error("Lỗi khi tải chi nhánh gần bạn:", error);
+    } finally {
+      setLoading(false);
+    }
+  }, [isAuthenticated, validateActiveBranch]);
+
+  useEffect(() => {
+    void fetchLocationAndBranches();
+  }, [fetchLocationAndBranches]);
 
   const handleMouseEnter = () => {
     if (isAuthenticated) {
       setIsHovered(true);
+      void fetchLocationAndBranches();
     }
   };
 
@@ -146,6 +152,7 @@ export default function BranchSelector() {
     }
 
     setIsMobileOpen(true);
+    void fetchLocationAndBranches();
   };
 
   const handleSelectBranch = (branch: Branch) => {
@@ -157,8 +164,6 @@ export default function BranchSelector() {
     }
 
     setSelectedBranch(branch);
-    localStorage.setItem("currentBranch", JSON.stringify(branch));
-    localStorage.setItem("branchId", branch.id);
 
     setIsSwitchingBranch(true);
     window.location.reload();

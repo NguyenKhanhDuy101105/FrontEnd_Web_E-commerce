@@ -24,12 +24,22 @@ interface UserFormModalProps {
   onSubmit: (payload: CreateUserPayload | UpdateUserPayload) => Promise<void>;
 }
 
+const getTodayLocalDateStr = (): string => {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
 export default function UserFormModal({
   isOpen,
   editingUser,
   onClose,
   onSubmit,
 }: UserFormModalProps) {
+  const todayStr = getTodayLocalDateStr();
+
   const [formData, setFormData] = useState({
     fullName: "",
     phone: "",
@@ -42,10 +52,19 @@ export default function UserFormModal({
     branchId: "",
   });
 
+  const [birthDateError, setBirthDateError] = useState<string>("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [branches, setBranches] = useState<BranchOption[]>([]);
   const [loadingBranches, setLoadingBranches] = useState(false);
+
+  const validateBirthDate = (value: string): string => {
+    if (!value) return "";
+    if (value > getTodayLocalDateStr()) {
+      return "Ngày sinh không được lớn hơn ngày hiện tại";
+    }
+    return "";
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -71,6 +90,7 @@ export default function UserFormModal({
 
   useEffect(() => {
     setShowPassword(false);
+    setBirthDateError("");
     if (editingUser) {
       const userWithBranch = editingUser as User & {
         branch?: { id?: string };
@@ -108,6 +128,13 @@ export default function UserFormModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    const dateErr = validateBirthDate(formData.birthDate);
+    if (dateErr) {
+      setBirthDateError(dateErr);
+      return;
+    }
+
     setLoading(true);
     try {
       const payload: UpdateUserPayload & CreateUserPayload = {
@@ -252,12 +279,24 @@ export default function UserFormModal({
               </label>
               <input
                 type="date"
+                max={todayStr}
                 value={formData.birthDate}
-                onChange={(e) =>
-                  setFormData({ ...formData, birthDate: e.target.value })
-                }
-                className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+                onChange={(e) => {
+                  const nextBirthDate = e.target.value;
+                  setFormData({ ...formData, birthDate: nextBirthDate });
+                  setBirthDateError(validateBirthDate(nextBirthDate));
+                }}
+                className={`w-full px-3 py-2 text-xs border rounded-lg focus:outline-none focus:ring-1 ${
+                  birthDateError
+                    ? "border-rose-400 bg-rose-50/40 focus:border-rose-500 focus:ring-rose-500"
+                    : "border-slate-200 focus:border-emerald-500 focus:ring-emerald-500"
+                }`}
               />
+              {birthDateError && (
+                <p className="text-[11px] text-rose-600 mt-1">
+                  {birthDateError}
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -366,7 +405,7 @@ export default function UserFormModal({
             </button>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || Boolean(birthDateError)}
               className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 text-white font-bold text-xs rounded-lg transition cursor-pointer shadow-xs"
             >
               {loading

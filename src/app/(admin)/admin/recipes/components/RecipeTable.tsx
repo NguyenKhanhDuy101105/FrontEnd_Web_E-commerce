@@ -16,6 +16,10 @@ import {
   CategoryMonAn,
 } from "@/src/services/admin/adminRecipeService";
 
+type RecipeWithTotal = RecipeItem & {
+  totalIngredients?: number;
+};
+
 interface RecipeTableProps {
   recipes: RecipeItem[];
   loading: boolean;
@@ -57,7 +61,7 @@ export default function RecipeTable({
   category,
   isActive,
   page,
-  pageSize = 10,
+  pageSize = 7,
   totalPages,
   totalElements,
   onKeywordChange,
@@ -75,6 +79,24 @@ export default function RecipeTable({
     totalElements === 0
       ? 0
       : Math.min(page * pageSize + recipes.length, totalElements);
+
+  const getIngredientCount = (item: RecipeItem): number => {
+    const raw = item as unknown as Record<string, unknown>;
+    const count =
+      raw.totalIngredients ??
+      raw.total_ingredients ??
+      raw.ingredientCount ??
+      raw.ingredientsCount;
+
+    if (typeof count === "number") return count;
+    if (typeof count === "string" && !isNaN(Number(count))) {
+      return Number(count);
+    }
+    if (Array.isArray(item.ingredients)) {
+      return item.ingredients.length;
+    }
+    return 0;
+  };
 
   return (
     <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-4 sm:p-6 space-y-6">
@@ -209,7 +231,7 @@ export default function RecipeTable({
                     <span className="text-slate-500">
                       Nguyên liệu:{" "}
                       <strong className="text-slate-700">
-                        {item.ingredients?.length || 0}
+                        {getIngredientCount(item)}
                       </strong>
                     </span>
 
@@ -238,11 +260,17 @@ export default function RecipeTable({
               <table className="w-full text-left text-sm text-slate-600">
                 <thead className="bg-slate-50 text-slate-700 font-semibold border-b border-slate-100">
                   <tr>
-                    <th className="p-4">Món ăn</th>
-                    <th className="p-4">Danh mục</th>
-                    <th className="p-4 text-center">Nguyên liệu</th>
-                    <th className="p-4 text-center">Trạng thái</th>
-                    <th className="p-4 text-center">Hành động</th>
+                    <th className="p-4 w-[38%]">Món ăn</th>
+                    <th className="p-4 whitespace-nowrap">Danh mục</th>
+                    <th className="p-4 text-center whitespace-nowrap">
+                      Nguyên liệu
+                    </th>
+                    <th className="p-4 text-center whitespace-nowrap">
+                      Trạng thái
+                    </th>
+                    <th className="p-4 text-center whitespace-nowrap">
+                      Hành động
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -251,8 +279,8 @@ export default function RecipeTable({
                       key={item.id}
                       className="hover:bg-slate-50/50 transition-colors"
                     >
-                      <td className="p-4">
-                        <div className="flex items-center gap-3">
+                      <td className="p-4 max-w-[260px] lg:max-w-[320px] xl:max-w-[380px]">
+                        <div className="flex items-center gap-3 min-w-0">
                           <div className="relative w-12 h-12 rounded-xl overflow-hidden border border-slate-100 shrink-0 bg-slate-50">
                             <Image
                               src={item.imageUrl || FALLBACK_IMAGE}
@@ -263,11 +291,11 @@ export default function RecipeTable({
                               className="object-cover"
                             />
                           </div>
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <h4 className="font-semibold text-slate-800 truncate">
                               {item.name}
                             </h4>
-                            <p className="text-xs text-slate-400 line-clamp-1">
+                            <p className="text-xs text-slate-400 truncate mt-0.5">
                               {item.description}
                             </p>
                           </div>
@@ -278,9 +306,9 @@ export default function RecipeTable({
                           {item.categoryLabel || item.categoryMonAn}
                         </span>
                       </td>
-                      <td className="p-4 text-center">
+                      <td className="p-4 text-center whitespace-nowrap">
                         <span className="font-semibold text-slate-700">
-                          {item.ingredients?.length || 0}
+                          {getIngredientCount(item)}
                         </span>
                       </td>
                       <td className="p-4 text-center whitespace-nowrap">

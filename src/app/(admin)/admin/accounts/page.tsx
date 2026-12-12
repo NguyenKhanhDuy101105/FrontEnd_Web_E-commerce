@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
+import axios from "axios";
 import { PlusIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
 import adminAccountService, {
   User,
@@ -31,6 +32,19 @@ const normalizeText = (text: string) =>
     .replace(/Đ/g, "D")
     .toLowerCase()
     .trim();
+
+const getApiErrorMessage = (error: unknown, fallback: string): string => {
+  if (axios.isAxiosError(error)) {
+    const serverMessage = error.response?.data?.message;
+    if (typeof serverMessage === "string" && serverMessage.trim()) {
+      return serverMessage;
+    }
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  return fallback;
+};
 
 export default function AdminAccountManagementPage() {
   const [users, setUsers] = useState<User[]>([]);
@@ -73,7 +87,9 @@ export default function AdminAccountManagementPage() {
       }
     } catch (error) {
       console.error("Lỗi khi tải danh sách tài khoản:", error);
-      showToast.error("Không thể tải danh sách tài khoản!");
+      showToast.error(
+        getApiErrorMessage(error, "Không thể tải danh sách tài khoản!"),
+      );
       setUsers([]);
     } finally {
       setLoading(false);
@@ -191,10 +207,14 @@ export default function AdminAccountManagementPage() {
       if (res.status === "success") {
         showToast.success(`Đã kích hoạt lại tài khoản ${user.fullName}!`);
         fetchUsers();
+      } else {
+        showToast.error(res.message || "Khôi phục tài khoản thất bại!");
       }
     } catch (error) {
       console.error("Lỗi khi khôi phục tài khoản:", error);
-      showToast.error("Khôi phục tài khoản thất bại!");
+      showToast.error(
+        getApiErrorMessage(error, "Khôi phục tài khoản thất bại!"),
+      );
     } finally {
       setRestoringUserId(null);
     }
@@ -212,6 +232,8 @@ export default function AdminAccountManagementPage() {
         if (res.status === "success") {
           showToast.success("Cập nhật tài khoản thành công!");
           fetchUsers();
+        } else {
+          showToast.error(res.message || "Cập nhật tài khoản thất bại!");
         }
       } else {
         const res = await adminAccountService.createUser(
@@ -220,11 +242,15 @@ export default function AdminAccountManagementPage() {
         if (res.status === "success") {
           showToast.success("Tạo tài khoản mới thành công!");
           fetchUsers();
+        } else {
+          showToast.error(res.message || "Tạo tài khoản mới thất bại!");
         }
       }
     } catch (error) {
       console.error("Lỗi khi lưu tài khoản:", error);
-      showToast.error("Thao tác thất bại. Vui lòng kiểm tra lại!");
+      showToast.error(
+        getApiErrorMessage(error, "Thao tác thất bại. Vui lòng kiểm tra lại!"),
+      );
       throw error;
     }
   };
@@ -235,10 +261,14 @@ export default function AdminAccountManagementPage() {
       if (res.status === "success") {
         showToast.success("Tạm khóa tài khoản thành công!");
         fetchUsers();
+      } else {
+        showToast.error(res.message || "Tạm khóa tài khoản thất bại!");
       }
     } catch (error) {
       console.error("Lỗi khi tạm khóa tài khoản:", error);
-      showToast.error("Tạm khóa tài khoản thất bại!");
+      showToast.error(
+        getApiErrorMessage(error, "Tạm khóa tài khoản thất bại!"),
+      );
       throw error;
     }
   };

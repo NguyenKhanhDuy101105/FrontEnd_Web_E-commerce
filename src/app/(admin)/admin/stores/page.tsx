@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
+import axios from "axios";
 import BranchHeader from "./components/BranchHeader";
 import BranchListTab from "./components/BranchListTab";
-import AddBranchModal from "./components/AddBranchModal";
+import AddBranchModal, { BranchFormErrors } from "./components/AddBranchModal";
 import DeleteBranchModal from "./components/DeleteBranchModal";
 import {
   adminBranchService,
@@ -21,10 +22,48 @@ const normalizeText = (text: string) =>
     .toLowerCase()
     .trim();
 
+const extractBackendMessage = (error: unknown): string => {
+  if (axios.isAxiosError(error)) {
+    const data = error.response?.data as { message?: string } | undefined;
+    if (data?.message) return data.message;
+  }
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "response" in error &&
+    (error as { response?: { data?: { message?: string } } }).response?.data
+      ?.message
+  ) {
+    return (error as { response: { data: { message: string } } }).response.data
+      .message;
+  }
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  return "";
+};
+
+const resolveDeleteBranchErrorMessage = (error: unknown): string => {
+  const rawMessage = extractBackendMessage(error).trim();
+  const normalized = normalizeText(rawMessage);
+
+  if (
+    normalized.includes("khong the xoa chi nhanh dang co don hang can xu ly") ||
+    normalized.includes("don hang can xu ly")
+  ) {
+    return "Không thể tạm khóa chi nhánh vì có đơn hàng cần xử lý";
+  }
+
+  return rawMessage || "Không thể chuyển trạng thái chi nhánh này!";
+};
+
 export default function BranchManagementPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedBranch, setSelectedBranch] = useState<AdminBranchItem | null>(
     null,
+  );
+  const [modalServerErrors, setModalServerErrors] = useState<BranchFormErrors>(
+    {},
   );
 
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -118,6 +157,7 @@ export default function BranchManagementPage() {
   }, [allBranches, searchTerm, statusFilter]);
 
   const handleSaveBranch = async (payload: SaveAdminBranchRequest) => {
+    setModalServerErrors({});
     try {
       if (selectedBranch) {
         const res = await adminBranchService.updateBranch(
@@ -138,7 +178,19 @@ export default function BranchManagementPage() {
       await reloadBranches();
     } catch (error) {
       console.error("Lỗi lưu chi nhánh:", error);
-      showToast.error("Lưu thông tin chi nhánh thất bại!");
+      const backendMessage = extractBackendMessage(error);
+      const normalizedMsg = normalizeText(backendMessage);
+
+      if (
+        normalizedMsg.includes("ten chi nhanh") &&
+        (normalizedMsg.includes("ton tai") || normalizedMsg.includes("trung"))
+      ) {
+        setModalServerErrors({
+          name: backendMessage || "Tên chi nhánh đã tồn tại trong hệ thống.",
+        });
+      }
+
+      showToast.error(backendMessage || "Lưu thông tin chi nhánh thất bại!");
     }
   };
 
@@ -161,7 +213,7 @@ export default function BranchManagementPage() {
       }
     } catch (error) {
       console.error("Lỗi chuyển bảo trì chi nhánh:", error);
-      showToast.error("Không thể chuyển trạng thái chi nhánh này!");
+      showToast.error(resolveDeleteBranchErrorMessage(error));
     } finally {
       setDeleteLoading(false);
     }
@@ -177,7 +229,8 @@ export default function BranchManagementPage() {
       }
     } catch (error) {
       console.error("Lỗi khôi phục chi nhánh:", error);
-      showToast.error("Không thể khôi phục chi nhánh này!");
+      const backendMessage = extractBackendMessage(error);
+      showToast.error(backendMessage || "Không thể khôi phục chi nhánh này!");
     } finally {
       setRestoringBranchId(null);
     }
@@ -185,11 +238,13 @@ export default function BranchManagementPage() {
 
   const handleOpenAddModal = () => {
     setSelectedBranch(null);
+    setModalServerErrors({});
     setIsModalOpen(true);
   };
 
   const handleOpenEditModal = (branch: AdminBranchItem) => {
     setSelectedBranch(branch);
+    setModalServerErrors({});
     setIsModalOpen(true);
   };
 
@@ -233,9 +288,11 @@ export default function BranchManagementPage() {
         onClose={() => {
           setIsModalOpen(false);
           setSelectedBranch(null);
+          setModalServerErrors({});
         }}
         initialData={selectedBranch}
         existingBranches={allBranches}
+        serverErrors={modalServerErrors}
         onSave={handleSaveBranch}
       />
 

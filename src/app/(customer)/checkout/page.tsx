@@ -17,6 +17,7 @@ function CheckoutContent() {
     addresses,
     nearbyBranches,
     cartItems,
+    branchStockWarning,
     loadingCart,
     loadingAddress,
     loadingBranch,
@@ -51,6 +52,8 @@ function CheckoutContent() {
     handleCreateOrder,
     router,
   } = useCheckout();
+
+  const hasNoItems = cartItems.length === 0;
 
   return (
     <div className="p-4 pb-24 sm:p-6 sm:pb-6 bg-slate-50 min-h-screen text-slate-800">
@@ -155,6 +158,12 @@ function CheckoutContent() {
           </div>
 
           <div className="lg:col-span-5 space-y-3">
+            {branchStockWarning && (
+              <div className="px-3.5 py-2.5 rounded-lg bg-amber-50 border border-amber-200/80 text-amber-900 text-xs leading-relaxed">
+                {branchStockWarning}
+              </div>
+            )}
+
             <OrderSummarySection cartItems={cartItems} loading={loadingCart} />
 
             <PaymentSection
@@ -170,10 +179,11 @@ function CheckoutContent() {
 
             <CheckoutSummarySection
               subTotal={subTotal}
-              shippingFee={shippingFee}
+              shippingFee={hasNoItems ? 0 : shippingFee}
               discountAmount={discountAmount}
               distanceKm={deliveryType === "PICKUP" ? 0 : distanceKm}
               isSubmitting={isSubmitting}
+              isDisabled={hasNoItems || loadingCart}
               onSubmitOrder={handleCreateOrder}
             />
           </div>
@@ -187,6 +197,26 @@ function CheckoutContent() {
         branchId={selectedBranch?.id || ""}
         orderAmount={subTotal}
         selectedVoucherCode={selectedVoucher?.code}
+        deliveryType={deliveryType}
+        addressId={
+          deliveryType === "DELIVERY" && recipientMode === "SELF"
+            ? selectedAddress?.id
+            : undefined
+        }
+        shippingLat={
+          deliveryType === "DELIVERY"
+            ? recipientMode === "SELF"
+              ? (selectedAddress?.lat ?? 21.028511)
+              : 21.028511
+            : undefined
+        }
+        shippingLng={
+          deliveryType === "DELIVERY"
+            ? recipientMode === "SELF"
+              ? (selectedAddress?.lng ?? 105.804817)
+              : 105.804817
+            : undefined
+        }
       />
     </div>
   );

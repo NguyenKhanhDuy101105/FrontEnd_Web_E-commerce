@@ -200,15 +200,6 @@ export default function BranchPortalLayout({
       badge: "",
       badgeColor: "bg-[#10b981] text-white",
     },
-    {
-      name: "Báo cáo Dự báo AI",
-      href: "/store/ai-report",
-      icon: SparklesIcon,
-      badge: "",
-      badgeColor:
-        "bg-emerald-900/80 text-emerald-300 font-bold border border-emerald-500/40",
-    },
-    { name: "POS & Đổi trả", href: "/store/pos", icon: ReceiptPercentIcon },
     { name: "Đánh giá chi nhánh", href: "/store/reviews", icon: StarIcon },
   ];
 

@@ -1,11 +1,16 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import {
   DocumentDuplicateIcon,
   EllipsisVerticalIcon,
   CheckIcon,
   ArrowPathIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ChevronUpIcon,
+  ChevronDownIcon,
+  ArrowsUpDownIcon,
 } from "@heroicons/react/24/outline";
 import {
   BranchOrderSummary,
@@ -15,11 +20,26 @@ import {
 import { showToast } from "@/src/utils/toast";
 import ReasonModal from "./ReasonModal";
 
+export type OrderSortField =
+  | "createdAt"
+  | "deliveryType"
+  | "totalAmount"
+  | "paymentStatus"
+  | "status";
+
+export type SortDirection = "asc" | "desc";
+
+export interface OrderSortConfig {
+  field: OrderSortField;
+  direction: SortDirection;
+}
+
 interface BranchOrderTableProps {
   branchId: string;
   orders: BranchOrderSummary[];
   loading: boolean;
   page: number;
+  pageSize?: number;
   totalPages: number;
   totalElements: number;
   onPageChange: (newPage: number) => void;
@@ -27,11 +47,58 @@ interface BranchOrderTableProps {
   onRefresh: () => void;
 }
 
+const STATUS_PRIORITY: Record<BranchOrderStatus, number> = {
+  PENDING: 1,
+  PROCESSING: 2,
+  READY_FOR_PICKUP: 3,
+  SHIPPING: 4,
+  DELIVERY_FAILED: 5,
+  DELIVERED_PENDING_CONFIRMATION: 6,
+  COMPLETED: 7,
+  RETURNED: 8,
+  CANCELLED: 9,
+};
+
+const compareOrdersByField = (
+  a: BranchOrderSummary,
+  b: BranchOrderSummary,
+  field: OrderSortField,
+  direction: SortDirection,
+): number => {
+  const dir = direction === "asc" ? 1 : -1;
+
+  switch (field) {
+    case "createdAt":
+      return (
+        (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) *
+        dir
+      );
+    case "deliveryType":
+      return a.deliveryType.localeCompare(b.deliveryType, "vi") * dir;
+    case "totalAmount":
+      return ((a.totalAmount ?? 0) - (b.totalAmount ?? 0)) * dir;
+    case "paymentStatus": {
+      const aPaid = a.paymentStatus === "PAID" ? 1 : 0;
+      const bPaid = b.paymentStatus === "PAID" ? 1 : 0;
+      if (aPaid !== bPaid) return (aPaid - bPaid) * dir;
+      return a.paymentMethod.localeCompare(b.paymentMethod, "vi") * dir;
+    }
+    case "status": {
+      const aRank = STATUS_PRIORITY[a.status] ?? 99;
+      const bRank = STATUS_PRIORITY[b.status] ?? 99;
+      return (aRank - bRank) * dir;
+    }
+    default:
+      return 0;
+  }
+};
+
 export default function BranchOrderTable({
   branchId,
   orders,
   loading,
   page,
+  pageSize = 7,
   totalPages,
   totalElements,
   onPageChange,
@@ -40,11 +107,85 @@ export default function BranchOrderTable({
 }: BranchOrderTableProps) {
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
+  const [sortConfigs, setSortConfigs] = useState<OrderSortConfig[]>([]);
 
   const [reasonModalState, setReasonModalState] = useState<{
     type: "CANCEL" | "FAILED";
     orderId: string;
   } | null>(null);
+
+  const handleSort = (field: OrderSortField) => {
+    setSortConfigs((prev) => {
+      const existingIndex = prev.findIndex((item) => item.field === field);
+      const initialDir: SortDirection =
+        field === "createdAt" ||
+        field === "totalAmount" ||
+        field === "paymentStatus"
+          ? "desc"
+          : "asc";
+
+      if (existingIndex === -1) {
+        return [...prev, { field, direction: initialDir }];
+      }
+
+      const current = prev[existingIndex];
+      const next = [...prev];
+
+      if (current.direction === initialDir) {
+        next[existingIndex] = {
+          field,
+          direction: initialDir === "asc" ? "desc" : "asc",
+        };
+        return next;
+      }
+
+      next.splice(existingIndex, 1);
+      return next;
+    });
+  };
+
+  const sortedOrders = useMemo(() => {
+    if (sortConfigs.length === 0) return orders;
+
+    return [...orders].sort((a, b) => {
+      for (const config of sortConfigs) {
+        const result = compareOrdersByField(
+          a,
+          b,
+          config.field,
+          config.direction,
+        );
+        if (result !== 0) return result;
+      }
+      return 0;
+    });
+  }, [orders, sortConfigs]);
+
+  const renderSortIndicator = (field: OrderSortField) => {
+    const index = sortConfigs.findIndex((item) => item.field === field);
+
+    if (index === -1) {
+      return (
+        <ArrowsUpDownIcon className="w-3.5 h-3.5 text-slate-400 opacity-60 group-hover:opacity-100 transition-opacity" />
+      );
+    }
+
+    const config = sortConfigs[index];
+    return (
+      <span className="inline-flex items-center gap-0.5 text-emerald-700">
+        {config.direction === "asc" ? (
+          <ChevronUpIcon className="w-3.5 h-3.5 stroke-[2.5]" />
+        ) : (
+          <ChevronDownIcon className="w-3.5 h-3.5 stroke-[2.5]" />
+        )}
+        {sortConfigs.length > 1 && (
+          <span className="w-3.5 h-3.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-extrabold flex items-center justify-center leading-none">
+            {index + 1}
+          </span>
+        )}
+      </span>
+    );
+  };
 
   const handleCopyOrderCode = async (
     e: React.MouseEvent,
@@ -231,7 +372,7 @@ export default function BranchOrderTable({
             }}
             className="px-2.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-lg transition inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
           >
-            <CheckIcon className="w-3.5 h-3.5 stroke-3" /> Soạn & Đóng gói
+            <CheckIcon className="w-3.5 h-3.5 stroke-3" /> Soạn &amp; Đóng gói
           </button>
         )}
 
@@ -282,20 +423,44 @@ export default function BranchOrderTable({
     );
   };
 
+  const safeTotalPages = Math.max(1, totalPages);
+  const startItem = totalElements === 0 ? 0 : page * pageSize + 1;
+  const endItem =
+    totalElements === 0
+      ? 0
+      : Math.min(page * pageSize + orders.length, totalElements);
+
   return (
     <>
       <div className="bg-white rounded-lg border border-slate-200/80 shadow-2xs overflow-hidden">
+        {sortConfigs.length > 0 && (
+          <div className="px-4 py-2 bg-emerald-50/60 border-b border-slate-200/80 flex items-center justify-between text-[11px] text-slate-600">
+            <span>
+              Đang sắp xếp kết hợp theo{" "}
+              <strong className="text-emerald-700">{sortConfigs.length}</strong>{" "}
+              tiêu chí
+            </span>
+            <button
+              type="button"
+              onClick={() => setSortConfigs([])}
+              className="text-emerald-700 hover:text-emerald-900 font-semibold hover:underline cursor-pointer"
+            >
+              Đặt lại mặc định
+            </button>
+          </div>
+        )}
+
         <div className="block md:hidden max-h-170 overflow-y-auto divide-y divide-slate-100">
           {loading ? (
             <div className="p-8 text-center text-slate-400 font-medium text-xs">
               Đang tải danh sách đơn hàng từ server...
             </div>
-          ) : orders.length === 0 ? (
+          ) : sortedOrders.length === 0 ? (
             <div className="p-8 text-center text-slate-400 font-medium text-xs">
               Không tìm thấy đơn hàng nào tại chi nhánh.
             </div>
           ) : (
-            orders.map((order) => (
+            sortedOrders.map((order) => (
               <div key={order.id} className="p-4 space-y-3 bg-white text-xs">
                 <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
                   <div>
@@ -339,7 +504,7 @@ export default function BranchOrderTable({
                       </span>
                     ) : (
                       <span className="px-2 py-0.5 font-bold bg-amber-50 text-amber-700 rounded-full inline-block">
-                        Click & Collect
+                        Click &amp; Collect
                       </span>
                     )}
                   </div>
@@ -378,16 +543,77 @@ export default function BranchOrderTable({
 
         <div className="hidden md:block max-h-122.5 overflow-x-auto overflow-y-auto">
           <table className="w-full min-w-260 text-left border-collapse text-xs">
-            <thead className="sticky top-0 z-10 bg-slate-50 shadow-2xs">
+            <thead className="sticky top-0 z-10 bg-slate-50 shadow-2xs select-none">
               <tr className="text-slate-500 font-bold border-b border-slate-200/80 uppercase tracking-wider text-[11px]">
                 <th className="py-3.5 px-3 pl-4 whitespace-nowrap">
-                  MÃ ĐƠN & THỜI GIAN
+                  <button
+                    type="button"
+                    onClick={() => handleSort("createdAt")}
+                    className={`group inline-flex items-center gap-1.5 hover:text-slate-800 transition-colors cursor-pointer uppercase ${
+                      sortConfigs.some((s) => s.field === "createdAt")
+                        ? "text-emerald-700"
+                        : ""
+                    }`}
+                  >
+                    <span>MÃ ĐƠN &amp; THỜI GIAN</span>
+                    {renderSortIndicator("createdAt")}
+                  </button>
                 </th>
-                <th className="py-3.5 px-3 whitespace-nowrap">HÌNH THỨC</th>
-                <th className="py-3.5 px-3 whitespace-nowrap">TỔNG TIỀN</th>
-                <th className="py-3.5 px-3 whitespace-nowrap">THANH TOÁN</th>
                 <th className="py-3.5 px-3 whitespace-nowrap">
-                  TRẠNG THÁI ĐƠN
+                  <button
+                    type="button"
+                    onClick={() => handleSort("deliveryType")}
+                    className={`group inline-flex items-center gap-1.5 hover:text-slate-800 transition-colors cursor-pointer uppercase ${
+                      sortConfigs.some((s) => s.field === "deliveryType")
+                        ? "text-emerald-700"
+                        : ""
+                    }`}
+                  >
+                    <span>HÌNH THỨC</span>
+                    {renderSortIndicator("deliveryType")}
+                  </button>
+                </th>
+                <th className="py-3.5 px-3 whitespace-nowrap">
+                  <button
+                    type="button"
+                    onClick={() => handleSort("totalAmount")}
+                    className={`group inline-flex items-center gap-1.5 hover:text-slate-800 transition-colors cursor-pointer uppercase ${
+                      sortConfigs.some((s) => s.field === "totalAmount")
+                        ? "text-emerald-700"
+                        : ""
+                    }`}
+                  >
+                    <span>TỔNG TIỀN</span>
+                    {renderSortIndicator("totalAmount")}
+                  </button>
+                </th>
+                <th className="py-3.5 px-3 whitespace-nowrap">
+                  <button
+                    type="button"
+                    onClick={() => handleSort("paymentStatus")}
+                    className={`group inline-flex items-center gap-1.5 hover:text-slate-800 transition-colors cursor-pointer uppercase ${
+                      sortConfigs.some((s) => s.field === "paymentStatus")
+                        ? "text-emerald-700"
+                        : ""
+                    }`}
+                  >
+                    <span>THANH TOÁN</span>
+                    {renderSortIndicator("paymentStatus")}
+                  </button>
+                </th>
+                <th className="py-3.5 px-3 whitespace-nowrap">
+                  <button
+                    type="button"
+                    onClick={() => handleSort("status")}
+                    className={`group inline-flex items-center gap-1.5 hover:text-slate-800 transition-colors cursor-pointer uppercase ${
+                      sortConfigs.some((s) => s.field === "status")
+                        ? "text-emerald-700"
+                        : ""
+                    }`}
+                  >
+                    <span>TRẠNG THÁI ĐƠN</span>
+                    {renderSortIndicator("status")}
+                  </button>
                 </th>
                 <th className="py-3.5 px-3 text-right pr-4 whitespace-nowrap">
                   HÀNH ĐỘNG ĐIỀU PHỐI
@@ -404,7 +630,7 @@ export default function BranchOrderTable({
                     Đang tải danh sách đơn hàng từ server...
                   </td>
                 </tr>
-              ) : orders.length === 0 ? (
+              ) : sortedOrders.length === 0 ? (
                 <tr>
                   <td
                     colSpan={6}
@@ -414,7 +640,7 @@ export default function BranchOrderTable({
                   </td>
                 </tr>
               ) : (
-                orders.map((order) => (
+                sortedOrders.map((order) => (
                   <tr
                     key={order.id}
                     className="hover:bg-slate-50/80 transition"
@@ -490,30 +716,43 @@ export default function BranchOrderTable({
           </table>
         </div>
 
-        {totalPages > 1 && (
-          <div className="p-3.5 bg-slate-50/50 border-t border-slate-200/80 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 font-medium">
-            <div>
-              Hiển thị tổng số{" "}
-              <strong className="text-slate-800">{totalElements}</strong> đơn
-            </div>
+        {!loading && totalElements > 0 && (
+          <div className="px-4 py-3 border-t border-slate-200/80 bg-white flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
+            <p>
+              Hiển thị{" "}
+              <strong className="font-bold text-slate-900">
+                {startItem} - {endItem}
+              </strong>{" "}
+              trên tổng số{" "}
+              <strong className="font-bold text-slate-900">
+                {totalElements}
+              </strong>{" "}
+              đơn
+            </p>
 
-            <div className="flex items-center gap-1 font-bold">
+            <div className="flex items-center gap-2">
               <button
+                type="button"
                 disabled={page === 0}
                 onClick={() => onPageChange(page - 1)}
-                className="px-2.5 py-1 text-slate-600 hover:text-slate-900 disabled:opacity-40 cursor-pointer"
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
               >
-                Trước
+                <ChevronLeftIcon className="w-3.5 h-3.5" />
+                <span>Trước</span>
               </button>
-              <span className="px-3 py-1 bg-emerald-800 text-white rounded-lg">
-                Trang {page + 1} / {totalPages}
+
+              <span className="px-2.5 font-bold text-slate-800 select-none">
+                {page + 1}/{safeTotalPages}
               </span>
+
               <button
-                disabled={page >= totalPages - 1}
+                type="button"
+                disabled={page >= safeTotalPages - 1}
                 onClick={() => onPageChange(page + 1)}
-                className="px-2.5 py-1 text-slate-600 hover:text-slate-900 disabled:opacity-40 cursor-pointer"
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
               >
-                Sau
+                <span>Sau</span>
+                <ChevronRightIcon className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>

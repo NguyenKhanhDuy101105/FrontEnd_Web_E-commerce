@@ -81,6 +81,8 @@ export interface PageableBranchOrdersResponse {
 
 export interface GetBranchOrdersParams {
   status?: BranchOrderStatus;
+  fromDate?: string;
+  toDate?: string;
   page?: number;
   size?: number;
 }
@@ -92,7 +94,7 @@ export interface OrderReasonPayload {
 export const branchOrderService = {
   /**
    * 1. GET /api/branches/{branchId}/orders
-   * Lấy danh sách đơn hàng của chi nhánh (hỗ trợ lọc theo status và phân trang)
+   * Lấy danh sách đơn hàng của chi nhánh (hỗ trợ lọc theo status, khoảng ngày và phân trang)
    */
   getBranchOrders: async (
     branchId: string,
@@ -103,6 +105,8 @@ export const branchOrderService = {
     >(`/api/branches/${branchId}/orders`, {
       params: {
         status: params?.status,
+        fromDate: params?.fromDate,
+        toDate: params?.toDate,
         page: params?.page ?? 0,
         size: params?.size ?? 20,
       },

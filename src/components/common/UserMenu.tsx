@@ -9,6 +9,7 @@ import {
   HeartIcon,
   MapPinIcon,
   BellIcon,
+  TicketIcon,
   ArrowRightOnRectangleIcon,
 } from "@heroicons/react/24/outline";
 import { useAuthGuard } from "@/src/hooks/useAuthGuard";
@@ -218,6 +219,15 @@ export default function UserMenu() {
                     >
                       <BellIcon className="w-5 h-5 text-slate-500" />
                       <span>Thông báo</span>
+                    </Link>
+
+                    <Link
+                      href="/account/vouchers"
+                      onClick={() => setIsHovered(false)}
+                      className="flex items-center space-x-3 px-3 py-2 text-sm text-slate-700 hover:bg-emerald-50 hover:text-emerald-600 rounded-xl transition-colors font-medium"
+                    >
+                      <TicketIcon className="w-5 h-5 text-slate-500" />
+                      <span>Voucher</span>
                     </Link>
                   </nav>
 

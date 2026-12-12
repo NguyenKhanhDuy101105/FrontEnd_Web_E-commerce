@@ -37,6 +37,9 @@ const normalizeSearchText = (str: string): string =>
     .trim()
     .replace(/\s+/g, " ");
 
+const normalizeSkuText = (str: string): string =>
+  normalizeSearchText(str).replace(/[^a-z0-9]/g, "");
+
 const getAllSubCategoryIds = (cat: CategoryItem): string[] => {
   let ids: string[] = [cat.id];
   if (cat.children && Array.isArray(cat.children)) {
@@ -45,6 +48,25 @@ const getAllSubCategoryIds = (cat: CategoryItem): string[] => {
     });
   }
   return ids;
+};
+
+const findL1CategoryIdForProduct = (
+  product: DiscountProductItem & {
+    categoryId?: string;
+    category?: { id?: string };
+  },
+  categories: CategoryItem[],
+): string | null => {
+  const prodCatId = product.categoryId || product.category?.id;
+  if (!prodCatId) return null;
+
+  for (const l1 of categories) {
+    const subIds = getAllSubCategoryIds(l1);
+    if (subIds.includes(prodCatId)) {
+      return l1.id;
+    }
+  }
+  return null;
 };
 
 export default function ProductDiscountManagementPage() {
@@ -106,22 +128,23 @@ export default function ProductDiscountManagementPage() {
   }, []);
 
   const loadDiscountsAndProducts = useCallback(async () => {
-    if (categories.length === 0 || !selectedL1Id) {
+    if (categories.length === 0) {
       return { discounts: [], products: [] };
     }
 
-    const currentL1 = categories.find((c) => c.id === selectedL1Id);
-    const subCategoryIds = currentL1 ? getAllSubCategoryIds(currentL1) : [];
+    const allSubCategoryIds = Array.from(
+      new Set(categories.flatMap((l1) => getAllSubCategoryIds(l1))),
+    );
 
-    if (subCategoryIds.length === 0) {
+    if (allSubCategoryIds.length === 0) {
       return { discounts: [], products: [] };
     }
 
-    const discountPromises = subCategoryIds.map((id) =>
+    const discountPromises = allSubCategoryIds.map((id) =>
       productDiscountService.getDiscountsByCategory(id).catch(() => null),
     );
 
-    const productPromises = subCategoryIds.map((id) =>
+    const productPromises = allSubCategoryIds.map((id) =>
       adminProductService
         .getProductsByCategoryId(id, { page: 0, size: 100 })
         .catch(() => null),
@@ -161,7 +184,7 @@ export default function ProductDiscountManagementPage() {
     });
 
     return { discounts: combinedDiscounts, products: combinedProducts };
-  }, [categories, selectedL1Id]);
+  }, [categories]);
 
   const refreshData = useCallback(async () => {
     setLoading(true);
@@ -178,7 +201,7 @@ export default function ProductDiscountManagementPage() {
   }, [loadDiscountsAndProducts]);
 
   useEffect(() => {
-    if (categories.length === 0 || !selectedL1Id) return;
+    if (categories.length === 0) return;
 
     let isCancelled = false;
 
@@ -206,7 +229,99 @@ export default function ProductDiscountManagementPage() {
     return () => {
       isCancelled = true;
     };
-  }, [categories, selectedL1Id, loadDiscountsAndProducts]);
+  }, [categories, loadDiscountsAndProducts]);
+
+  const matchesProductSearch = useCallback(
+    (product: DiscountProductItem, rawTerm: string): boolean => {
+      const normalizedTerm = normalizeSearchText(rawTerm);
+      if (!normalizedTerm) return true;
+
+      const normalizedName = normalizeSearchText(product.name || "");
+      const normalizedSku = normalizeSearchText(product.sku || "");
+
+      // 1. Khớp trực tiếp theo một phần tên hoặc mã SKU (không dấu, không phân biệt hoa thường)
+      if (
+        normalizedName.includes(normalizedTerm) ||
+        normalizedSku.includes(normalizedTerm)
+      ) {
+        return true;
+      }
+
+      // 2. Khớp theo từng từ khóa trong cụm tìm kiếm (ví dụ gõ "ca rot" hoặc "rot ca")
+      const tokens = normalizedTerm.split(" ").filter(Boolean);
+      if (
+        tokens.length > 1 &&
+        tokens.every(
+          (token) =>
+            normalizedName.includes(token) || normalizedSku.includes(token),
+        )
+      ) {
+        return true;
+      }
+
+      // 3. Khớp SKU linh hoạt (ví dụ DB lưu "001" hoặc "SKU001", người dùng nhập "SKU-001")
+      const compactTermSku = normalizeSkuText(rawTerm);
+      const compactProdSku = normalizeSkuText(product.sku || "");
+      if (compactTermSku && compactProdSku) {
+        const strippedTermSku = compactTermSku.replace(/^sku/, "");
+        const strippedProdSku = compactProdSku.replace(/^sku/, "");
+        if (
+          compactProdSku.includes(compactTermSku) ||
+          (strippedTermSku && strippedProdSku.includes(strippedTermSku))
+        ) {
+          return true;
+        }
+      }
+
+      return false;
+    },
+    [],
+  );
+
+  const filteredProducts = useMemo(() => {
+    const normalizedTerm = normalizeSearchText(searchTerm);
+    if (!normalizedTerm) return allProducts;
+
+    return allProducts.filter((p) => matchesProductSearch(p, searchTerm));
+  }, [allProducts, searchTerm, matchesProductSearch]);
+
+  // Nếu đang tìm kiếm mà danh mục hiện tại không có kết quả nhưng danh mục khác có -> tự động chuyển sang danh mục đó
+  useEffect(() => {
+    const normalizedTerm = normalizeSearchText(searchTerm);
+    if (
+      !normalizedTerm ||
+      filteredProducts.length === 0 ||
+      categories.length === 0
+    ) {
+      return;
+    }
+
+    const currentL1 = categories.find((c) => c.id === selectedL1Id);
+    const currentSubIds = currentL1 ? getAllSubCategoryIds(currentL1) : [];
+
+    const hasMatchInCurrentTab = filteredProducts.some((p) => {
+      const catId =
+        (
+          p as DiscountProductItem & {
+            categoryId?: string;
+            category?: { id?: string };
+          }
+        ).categoryId ||
+        (p as DiscountProductItem & { category?: { id?: string } }).category
+          ?.id;
+      return catId ? currentSubIds.includes(catId) : false;
+    });
+
+    if (!hasMatchInCurrentTab) {
+      const targetL1Id = findL1CategoryIdForProduct(
+        filteredProducts[0],
+        categories,
+      );
+      if (targetL1Id && targetL1Id !== selectedL1Id) {
+        setSelectedL1Id(targetL1Id);
+      }
+    }
+  }, [searchTerm, filteredProducts, categories, selectedL1Id]);
 
   const handleSearchChange = (value: string) => {
     const cleanedLeadingSpace = value
@@ -214,20 +329,6 @@ export default function ProductDiscountManagementPage() {
       .slice(0, MAX_SEARCH_LENGTH);
     setSearchTerm(cleanedLeadingSpace);
   };
-
-  const filteredProducts = useMemo(() => {
-    const normalizedTerm = normalizeSearchText(searchTerm);
-    if (!normalizedTerm) return allProducts;
-
-    return allProducts.filter((p) => {
-      const normalizedName = normalizeSearchText(p.name || "");
-      const normalizedSku = normalizeSearchText(p.sku || "");
-      return (
-        normalizedName.includes(normalizedTerm) ||
-        normalizedSku.includes(normalizedTerm)
-      );
-    });
-  }, [allProducts, searchTerm]);
 
   const handleSaveDiscount = async (data: {
     productIds: string[];
@@ -326,6 +427,8 @@ export default function ProductDiscountManagementPage() {
     }
   };
 
+  const hasActiveSearch = normalizeSearchText(searchTerm).length > 0;
+
   return (
     <div className="p-6 bg-slate-50 min-h-screen text-slate-800 space-y-6">
       <div className="flex items-center justify-between">
@@ -352,6 +455,7 @@ export default function ProductDiscountManagementPage() {
             }
             onKeyDown={(e) => {
               if (e.key === "Enter") {
+                e.preventDefault();
                 setSearchTerm((prev) =>
                   prev.trim().replace(/\s+/g, " ").slice(0, MAX_SEARCH_LENGTH),
                 );
@@ -377,6 +481,26 @@ export default function ProductDiscountManagementPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5">
             {categories.map((l1) => {
               const isActive = l1.id === selectedL1Id;
+              const matchCount = hasActiveSearch
+                ? filteredProducts.filter((p) => {
+                    const catId =
+                      (
+                        p as DiscountProductItem & {
+                          categoryId?: string;
+                          category?: { id?: string };
+                        }
+                      ).categoryId ||
+                      (
+                        p as DiscountProductItem & {
+                          category?: { id?: string };
+                        }
+                      ).category?.id;
+                    return catId
+                      ? getAllSubCategoryIds(l1).includes(catId)
+                      : false;
+                  }).length
+                : null;
+
               return (
                 <button
                   key={l1.id}
@@ -390,6 +514,7 @@ export default function ProductDiscountManagementPage() {
                   title={l1.name}
                 >
                   {l1.name}
+                  {matchCount !== null ? ` (${matchCount})` : ""}
                 </button>
               );
             })}
@@ -401,6 +526,23 @@ export default function ProductDiscountManagementPage() {
         <div className="py-16 text-center text-slate-400 text-xs font-medium bg-white rounded-lg border border-slate-200/80">
           <ArrowPathIcon className="w-6 h-6 animate-spin mx-auto mb-2 text-[#0d5c3a]" />
           Đang tải danh sách khuyến mãi...
+        </div>
+      ) : hasActiveSearch && filteredProducts.length === 0 ? (
+        <div className="py-16 px-4 text-center bg-white rounded-lg border border-slate-200/80 space-y-2.5">
+          <p className="text-sm font-bold text-slate-800">
+            Không tìm thấy sản phẩm
+          </p>
+          <p className="text-xs text-slate-500">
+            Không có sản phẩm nào khớp với từ khóa &ldquo;{searchTerm.trim()}
+            &rdquo;.
+          </p>
+          <button
+            type="button"
+            onClick={() => setSearchTerm("")}
+            className="mt-1 inline-flex items-center px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition cursor-pointer"
+          >
+            Xóa bộ lọc tìm kiếm
+          </button>
         </div>
       ) : (
         <ProductDiscountTable
