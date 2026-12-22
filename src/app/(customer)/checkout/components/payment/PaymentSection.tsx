@@ -49,19 +49,19 @@ export default function PaymentSection({
             <div
               key={option.id}
               onClick={() => onSelectPaymentMethod(option.id)}
-              className={`relative p-3.5 rounded-lg border transition-all cursor-pointer bg-white flex flex-col justify-center min-h-16 ${
+              className={`relative p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-center min-h-16 overflow-hidden ${
                 isSelected
-                  ? "border-green-600 ring-1 ring-green-600 shadow-xs"
-                  : "border-slate-200 hover:border-slate-300"
+                  ? "border-2 border-[#0d5c3a] bg-emerald-50/15 shadow-xs"
+                  : "border-slate-200 bg-white hover:border-emerald-400"
               }`}
             >
               {isSelected && (
-                <div className="absolute top-0 right-0 w-6 h-6 bg-green-600 rounded-bl-lg flex items-center justify-center">
+                <div className="absolute top-0 right-0 w-6 h-6 bg-[#0d5c3a] rounded-bl-lg flex items-center justify-center">
                   <CheckIcon className="w-3.5 h-3.5 text-white" />
                 </div>
               )}
 
-              <p className="text-xs font-bold text-slate-900 leading-snug">
+              <p className="text-xs font-bold text-slate-900 leading-snug pr-6">
                 {option.title}
               </p>
 

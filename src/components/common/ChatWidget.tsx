@@ -6,6 +6,7 @@ import axios from "axios";
 import {
   ChatBubbleLeftRightIcon,
   XMarkIcon,
+  ArrowUpIcon,
 } from "@heroicons/react/24/outline";
 import {
   aiService,
@@ -39,6 +40,9 @@ export interface ExtendedChatMessage extends Message {
   comparisonTable?: ChatComparisonTable | null;
   suggestedOrders?: ChatSuggestedOrder[];
 }
+
+const INITIAL_VISIBLE_COUNT = 20;
+const LOAD_MORE_STEP = 20;
 
 const QUICK_PROMPTS = [
   "Cho tôi nguyên liệu làm món bò kho",
@@ -103,6 +107,7 @@ export default function ChatWidget() {
   const [chatMode, setChatMode] = useState<"ai" | "staff">("ai");
   const [inputMessage, setInputMessage] = useState<string>("");
   const [isAiLoading, setIsAiLoading] = useState<boolean>(false);
+  const [isHistoryLoading, setIsHistoryLoading] = useState<boolean>(false);
 
   const [sessions, setSessions] = useState<ChatSessionItem[]>([]);
   const [isLoadingSessions, setIsLoadingSessions] = useState<boolean>(false);
@@ -111,9 +116,27 @@ export default function ChatWidget() {
   );
   const [aiMessages, setAiMessages] =
     useState<ExtendedChatMessage[]>(INITIAL_AI_MESSAGES);
+  const [visibleCount, setVisibleCount] = useState<number>(
+    INITIAL_VISIBLE_COUNT,
+  );
 
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const hasFetchedSessionsRef = useRef<boolean>(false);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const hasPreloadedRef = useRef<boolean>(false);
+  const scrollBehaviorRef = useRef<"instant" | "smooth" | "none">("instant");
+
+  const scrollToBottom = useCallback((behavior: "instant" | "smooth") => {
+    const container = messagesContainerRef.current;
+    if (!container) return;
+
+    if (behavior === "instant") {
+      container.scrollTop = container.scrollHeight;
+    } else {
+      container.scrollTo({
+        top: container.scrollHeight,
+        behavior: "smooth",
+      });
+    }
+  }, []);
 
   const checkAuth = useCallback((): boolean => {
     if (typeof window === "undefined") return false;
@@ -130,9 +153,12 @@ export default function ChatWidget() {
 
   const loadSessionMessages = useCallback(async (targetSessionId: string) => {
     try {
-      setIsAiLoading(true);
+      setIsHistoryLoading(true);
       const res = await aiService.getSessionMessages(targetSessionId);
       const history = res?.data || [];
+      scrollBehaviorRef.current = "instant";
+      setVisibleCount(INITIAL_VISIBLE_COUNT);
+
       if (history.length > 0) {
         setAiMessages(history.map(mapApiMessageToUi));
       } else {
@@ -143,10 +169,11 @@ export default function ChatWidget() {
         const freshId = crypto.randomUUID();
         setAiSessionId(freshId);
         chatStorage.saveSessionId("ai", freshId);
+        scrollBehaviorRef.current = "instant";
         setAiMessages(INITIAL_AI_MESSAGES);
       }
     } finally {
-      setIsAiLoading(false);
+      setIsHistoryLoading(false);
     }
   }, []);
 
@@ -165,10 +192,14 @@ export default function ChatWidget() {
   }, []);
 
   useEffect(() => {
-    if (!isOpen || chatMode !== "ai" || hasFetchedSessionsRef.current) return;
-    hasFetchedSessionsRef.current = true;
+    if (typeof window === "undefined" || hasPreloadedRef.current) return;
+    const token =
+      localStorage.getItem("accessToken") || localStorage.getItem("token");
+    if (!token) return;
 
-    const initChatHistory = async () => {
+    hasPreloadedRef.current = true;
+
+    const preloadLatestSession = async () => {
       const list = await refreshSessionsList();
       if (list.length > 0) {
         const latestSession = list[0];
@@ -178,16 +209,34 @@ export default function ChatWidget() {
       }
     };
 
-    initChatHistory();
-  }, [isOpen, chatMode, refreshSessionsList, loadSessionMessages]);
+    preloadLatestSession();
+  }, [refreshSessionsList, loadSessionMessages]);
+
+  useEffect(() => {
+    if (!isOpen || chatMode !== "ai") return;
+    if (scrollBehaviorRef.current === "none") return;
+
+    const behavior = scrollBehaviorRef.current;
+    scrollBehaviorRef.current = "none";
+
+    requestAnimationFrame(() => {
+      scrollToBottom(behavior);
+    });
+  }, [isOpen, chatMode, aiMessages, isAiLoading, scrollToBottom]);
 
   const handleToggleWidget = () => {
-    if (!isOpen && !checkAuth()) return;
+    if (!isOpen) {
+      if (!checkAuth()) return;
+      scrollBehaviorRef.current = "instant";
+    }
     setIsOpen((prev) => !prev);
   };
 
   const handleSwitchMode = (mode: "ai" | "staff") => {
     if (!checkAuth()) return;
+    if (mode === "ai") {
+      scrollBehaviorRef.current = "instant";
+    }
     setChatMode(mode);
   };
 
@@ -201,14 +250,25 @@ export default function ChatWidget() {
     const freshSessionId = crypto.randomUUID();
     setAiSessionId(freshSessionId);
     chatStorage.saveSessionId("ai", freshSessionId);
+    setVisibleCount(INITIAL_VISIBLE_COUNT);
+    scrollBehaviorRef.current = "instant";
     setAiMessages(INITIAL_AI_MESSAGES);
   };
 
-  useEffect(() => {
-    if (isOpen && chatMode === "ai") {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-    }
-  }, [isOpen, chatMode, aiMessages, isAiLoading]);
+  const handleLoadOlderMessages = () => {
+    const container = messagesContainerRef.current;
+    const prevScrollHeight = container?.scrollHeight ?? 0;
+
+    scrollBehaviorRef.current = "none";
+    setVisibleCount((prev) => prev + LOAD_MORE_STEP);
+
+    requestAnimationFrame(() => {
+      if (container) {
+        const newScrollHeight = container.scrollHeight;
+        container.scrollTop += newScrollHeight - prevScrollHeight;
+      }
+    });
+  };
 
   const sendToAi = async (promptText: string) => {
     if (!promptText.trim() || isAiLoading) return;
@@ -222,7 +282,9 @@ export default function ChatWidget() {
       timestamp: formatMessageTime(),
     };
 
+    scrollBehaviorRef.current = "smooth";
     setAiMessages((prev) => [...prev, userMsg]);
+    setVisibleCount((prev) => prev + 1);
     setInputMessage("");
     setIsAiLoading(true);
 
@@ -247,7 +309,9 @@ export default function ChatWidget() {
           chatStorage.saveSessionId("ai", chatData.sessionId);
         }
 
+        scrollBehaviorRef.current = "smooth";
         setAiMessages((prev) => [...prev, mapApiMessageToUi(chatData)]);
+        setVisibleCount((prev) => prev + 1);
 
         if (isFirstMessageInSession) {
           refreshSessionsList();
@@ -268,6 +332,7 @@ export default function ChatWidget() {
         }
       }
 
+      scrollBehaviorRef.current = "smooth";
       setAiMessages((prev) => [
         ...prev,
         {
@@ -278,6 +343,7 @@ export default function ChatWidget() {
           isError: true,
         },
       ]);
+      setVisibleCount((prev) => prev + 1);
     } finally {
       setIsAiLoading(false);
     }
@@ -322,6 +388,10 @@ export default function ChatWidget() {
     showToast.success(`Đã sao chép mã ${voucher.code}!`);
   };
 
+  const hiddenMessagesCount = Math.max(0, aiMessages.length - visibleCount);
+  const visibleMessages =
+    hiddenMessagesCount > 0 ? aiMessages.slice(-visibleCount) : aiMessages;
+
   return (
     <>
       <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-120">
@@ -348,10 +418,10 @@ export default function ChatWidget() {
       </div>
 
       <div
-        className={`fixed bottom-20 right-3 left-3 sm:left-auto sm:bottom-24 sm:right-6 z-200 sm:w-100 md:w-107.5 h-[75dvh] sm:h-145 max-h-[calc(100dvh-6.5rem)] bg-white rounded-2xl shadow-2xl border border-slate-200/80 flex flex-col overflow-hidden origin-bottom-right transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+        className={`fixed bottom-20 right-3 left-3 sm:left-auto sm:bottom-24 sm:right-6 z-200 sm:w-100 md:w-107.5 h-[75dvh] sm:h-145 max-h-[calc(100dvh-6.5rem)] bg-white rounded-2xl shadow-2xl border border-slate-200/80 flex flex-col overflow-hidden origin-bottom-right transition-all duration-200 ease-out ${
           isOpen
             ? "opacity-100 scale-100 translate-y-0 pointer-events-auto"
-            : "opacity-0 scale-0 translate-y-8 pointer-events-none"
+            : "opacity-0 scale-95 translate-y-4 pointer-events-none"
         }`}
       >
         <ChatHeader
@@ -387,99 +457,132 @@ export default function ChatWidget() {
               onNewChat={handleNewChat}
             />
 
-            <div className="flex-1 min-h-0 p-3.5 sm:p-4 overflow-y-auto overflow-x-hidden bg-slate-50 space-y-3">
-              {aiMessages.map((msg) => {
-                if (msg.sender === "system") {
-                  return (
-                    <div
-                      key={msg.id}
-                      className="text-center my-2 px-3 py-1.5 bg-slate-200/80 rounded-xl text-[11px] font-medium text-slate-600"
-                    >
-                      {msg.text}
+            <div
+              ref={messagesContainerRef}
+              className="flex-1 min-h-0 p-3.5 sm:p-4 overflow-y-auto overflow-x-hidden bg-slate-50 space-y-3"
+            >
+              {isHistoryLoading ? (
+                <div className="space-y-3 py-2">
+                  <div className="h-12 w-3/4 bg-slate-200/70 rounded-2xl animate-pulse" />
+                  <div className="h-10 w-1/2 ml-auto bg-emerald-100/70 rounded-2xl animate-pulse" />
+                  <div className="h-24 w-4/5 bg-slate-200/70 rounded-2xl animate-pulse" />
+                </div>
+              ) : (
+                <>
+                  {hiddenMessagesCount > 0 && (
+                    <div className="flex justify-center pb-1">
+                      <button
+                        type="button"
+                        onClick={handleLoadOlderMessages}
+                        className="px-3 py-1 rounded-full bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-medium flex items-center gap-1 shadow-2xs transition-colors cursor-pointer"
+                      >
+                        <ArrowUpIcon className="w-3 h-3" />
+                        <span>
+                          Xem thêm{" "}
+                          {Math.min(LOAD_MORE_STEP, hiddenMessagesCount)} tin
+                          nhắn cũ hơn
+                        </span>
+                      </button>
                     </div>
-                  );
-                }
+                  )}
 
-                const isUser = msg.sender === "user";
-                const recipes = msg.suggestedRecipes || msg.suggestions || [];
-                const hasRichCards =
-                  !isUser &&
-                  (recipes.length > 0 ||
-                    Boolean(msg.suggestedProducts?.length) ||
-                    Boolean(msg.comparisonTable?.rows?.length) ||
-                    Boolean(msg.suggestedVouchers?.length) ||
-                    Boolean(msg.suggestedOrders?.length));
+                  {visibleMessages.map((msg) => {
+                    if (msg.sender === "system") {
+                      return (
+                        <div
+                          key={msg.id}
+                          className="text-center my-2 px-3 py-1.5 bg-slate-200/80 rounded-xl text-[11px] font-medium text-slate-600"
+                        >
+                          {msg.text}
+                        </div>
+                      );
+                    }
 
-                return (
-                  <div
-                    key={msg.id}
-                    className={`flex flex-col ${
-                      isUser ? "items-end" : "items-start"
-                    }`}
-                  >
-                    <div
-                      className={`${
-                        hasRichCards
-                          ? "w-full sm:max-w-[94%]"
-                          : "max-w-[88%] sm:max-w-[85%]"
-                      } p-3 text-xs overflow-hidden space-y-2.5 ${
-                        isUser
-                          ? "bg-emerald-600 text-white rounded-2xl rounded-tr-xs shadow-xs"
-                          : msg.isError
-                            ? "bg-rose-50 text-rose-700 border border-rose-200 rounded-2xl rounded-tl-xs shadow-xs"
-                            : "bg-white text-slate-800 border border-slate-200/80 rounded-2xl rounded-tl-xs shadow-xs"
-                      }`}
-                    >
-                      <FormattedMessageContent
-                        text={msg.text}
-                        isUser={isUser}
-                      />
+                    const isUser = msg.sender === "user";
+                    const recipes =
+                      msg.suggestedRecipes || msg.suggestions || [];
+                    const hasRichCards =
+                      !isUser &&
+                      (recipes.length > 0 ||
+                        Boolean(msg.suggestedProducts?.length) ||
+                        Boolean(msg.comparisonTable?.rows?.length) ||
+                        Boolean(msg.suggestedVouchers?.length) ||
+                        Boolean(msg.suggestedOrders?.length));
 
-                      {!isUser && (
-                        <>
-                          <ProductComparisonCard table={msg.comparisonTable} />
+                    return (
+                      <div
+                        key={msg.id}
+                        className={`flex flex-col ${
+                          isUser ? "items-end" : "items-start"
+                        }`}
+                      >
+                        <div
+                          className={`${
+                            hasRichCards
+                              ? "w-full sm:max-w-[94%]"
+                              : "max-w-[88%] sm:max-w-[85%]"
+                          } p-3 text-xs overflow-hidden space-y-2.5 ${
+                            isUser
+                              ? "bg-emerald-600 text-white rounded-2xl rounded-tr-xs shadow-xs"
+                              : msg.isError
+                                ? "bg-rose-50 text-rose-700 border border-rose-200 rounded-2xl rounded-tl-xs shadow-xs"
+                                : "bg-white text-slate-800 border border-slate-200/80 rounded-2xl rounded-tl-xs shadow-xs"
+                          }`}
+                        >
+                          <FormattedMessageContent
+                            text={msg.text}
+                            isUser={isUser}
+                          />
 
-                          {recipes.length > 0 && (
-                            <RecipeSuggestionCards suggestions={recipes} />
+                          {!isUser && (
+                            <>
+                              <ProductComparisonCard
+                                table={msg.comparisonTable}
+                              />
+
+                              {recipes.length > 0 && (
+                                <RecipeSuggestionCards suggestions={recipes} />
+                              )}
+
+                              <ProductSuggestionCards
+                                products={msg.suggestedProducts || []}
+                                onAddToCart={handleQuickAddProduct}
+                              />
+
+                              <VoucherSuggestionCards
+                                vouchers={msg.suggestedVouchers || []}
+                                onCopyVoucher={handleCopyVoucher}
+                              />
+
+                              <OrderStatusCards orders={msg.suggestedOrders} />
+                            </>
                           )}
 
-                          <ProductSuggestionCards
-                            products={msg.suggestedProducts || []}
-                            onAddToCart={handleQuickAddProduct}
-                          />
-
-                          <VoucherSuggestionCards
-                            vouchers={msg.suggestedVouchers || []}
-                            onCopyVoucher={handleCopyVoucher}
-                          />
-
-                          <OrderStatusCards orders={msg.suggestedOrders} />
-                        </>
-                      )}
-
-                      {!isUser &&
-                        msg.quickReplies &&
-                        msg.quickReplies.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5 pt-1">
-                            {msg.quickReplies.map((reply, idx) => (
-                              <button
-                                key={idx}
-                                type="button"
-                                onClick={() => sendToAi(reply)}
-                                className="px-2.5 py-1 rounded-full border border-emerald-200 bg-emerald-50/80 hover:bg-emerald-100 text-emerald-700 font-semibold text-[11px] cursor-pointer transition-colors"
-                              >
-                                {reply}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                    </div>
-                    <span className="text-[10px] text-slate-400 mt-1 px-1">
-                      {msg.timestamp}
-                    </span>
-                  </div>
-                );
-              })}
+                          {!isUser &&
+                            msg.quickReplies &&
+                            msg.quickReplies.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5 pt-1">
+                                {msg.quickReplies.map((reply, idx) => (
+                                  <button
+                                    key={idx}
+                                    type="button"
+                                    onClick={() => sendToAi(reply)}
+                                    className="px-2.5 py-1 rounded-full border border-emerald-200 bg-emerald-50/80 hover:bg-emerald-100 text-emerald-700 font-semibold text-[11px] cursor-pointer transition-colors"
+                                  >
+                                    {reply}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                        </div>
+                        <span className="text-[10px] text-slate-400 mt-1 px-1">
+                          {msg.timestamp}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </>
+              )}
 
               {isAiLoading && (
                 <div className="flex flex-col items-start">
@@ -495,8 +598,6 @@ export default function ChatWidget() {
                   </div>
                 </div>
               )}
-
-              <div ref={messagesEndRef} />
             </div>
 
             <ChatInputArea

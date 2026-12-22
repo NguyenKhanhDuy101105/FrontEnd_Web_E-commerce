@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState, useEffect } from "react";
 import { TicketIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { CustomerVoucherItem } from "@/src/services/customer/voucherService";
 
@@ -15,6 +15,14 @@ export default function VoucherSection({
   onOpenVoucherModal,
   onRemoveVoucher,
 }: VoucherSectionProps) {
+  const [isMounted, setIsMounted] = useState(false);
+
+  useEffect(() => {
+    setIsMounted(true);
+  }, []);
+
+  const visibleVoucher = isMounted ? selectedVoucher : null;
+
   return (
     <div className="bg-white rounded-lg border border-slate-200/80 p-4 shadow-xs flex items-center justify-between">
       <div className="flex items-center gap-2 min-w-0 pr-2">
@@ -23,10 +31,10 @@ export default function VoucherSection({
           Khuyến mãi/Evoucher
         </span>
 
-        {selectedVoucher && (
+        {visibleVoucher && (
           <div className="flex items-center gap-1.5 px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded-lg border border-emerald-200 truncate">
             <span className="text-[11px] font-mono font-extrabold uppercase">
-              {selectedVoucher.code}
+              {visibleVoucher.code}
             </span>
             {onRemoveVoucher && (
               <button
@@ -49,7 +57,7 @@ export default function VoucherSection({
         onClick={onOpenVoucherModal}
         className="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer shrink-0"
       >
-        {selectedVoucher ? "Thay đổi" : "Chọn mã khuyến mãi"}
+        {visibleVoucher ? "Thay đổi" : "Chọn mã khuyến mãi"}
       </button>
     </div>
   );

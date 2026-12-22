@@ -12,7 +12,12 @@ import {
 } from "@/src/services/customer/addressService";
 import { getCoordinatesFromAddress } from "@/src/utils/geocoding";
 import SearchableSelect from "@/src/app/(customer)/account/address/components/SearchableSelect";
-import { XMarkIcon } from "@heroicons/react/24/outline";
+import LocationMapPicker from "@/src/app/(customer)/account/address/components/LocationMapPicker";
+import {
+  XMarkIcon,
+  PencilSquareIcon,
+  MapPinIcon,
+} from "@heroicons/react/24/outline";
 import { showToast } from "@/src/utils/toast";
 
 interface Province {
@@ -25,6 +30,10 @@ interface Ward {
   name: string;
 }
 
+type AddressInputTab = "MANUAL" | "MAP";
+
+const DEFAULT_COORDS = { lat: 21.0285, lng: 105.8542 };
+
 const addressSchema = yup.object().shape({
   recipientName: yup.string().required("Vui lòng nhập họ tên người nhận"),
   phone: yup
@@ -33,7 +42,11 @@ const addressSchema = yup.object().shape({
     .matches(/(84|0[3|5|7|8|9])+([0-9]{8})\b/, "Số điện thoại không hợp lệ"),
   email: yup.string().email("Email không hợp lệ").optional(),
   city: yup.string().required("Vui lòng chọn Tỉnh/Thành phố"),
-  ward: yup.string().required("Vui lòng chọn Phường/Xã"),
+  ward: yup.string().when("$allowEmptyWard", {
+    is: true,
+    then: (schema) => schema.optional().default(""),
+    otherwise: (schema) => schema.required("Vui lòng chọn Phường/Xã"),
+  }),
   district: yup.string().optional(),
   line: yup.string().required("Vui lòng nhập địa chỉ cụ thể"),
   note: yup.string().optional(),
@@ -52,6 +65,16 @@ interface AddressFormModalProps {
   onSuccess?: () => void;
 }
 
+function normalizeAdminText(str: string): string {
+  return str
+    .toLowerCase()
+    .replace(
+      /^(thành phố|tp\.?|tỉnh|quận|q\.?|huyện|h\.?|thị xã|tx\.?|phường|p\.?|xã|x\.?|thị trấn|tt\.?)\s+/i,
+      "",
+    )
+    .trim();
+}
+
 export default function AddressFormModal({
   isOpen,
   initialData,
@@ -60,10 +83,26 @@ export default function AddressFormModal({
 }: AddressFormModalProps) {
   const isEditMode = !!initialData;
 
+  const [activeTab, setActiveTab] = useState<AddressInputTab>("MANUAL");
   const [provinces, setProvinces] = useState<Province[]>([]);
   const [wards, setWards] = useState<Ward[]>([]);
   const [loadingProvinces, setLoadingProvinces] = useState<boolean>(false);
   const [loadingWards, setLoadingWards] = useState<boolean>(false);
+
+  const [pinnedCoords, setPinnedCoords] = useState<{
+    lat: number;
+    lng: number;
+  }>({
+    lat: initialData?.lat || DEFAULT_COORDS.lat,
+    lng: initialData?.lng || DEFAULT_COORDS.lng,
+  });
+  const [hasUserPinned, setHasUserPinned] = useState<boolean>(
+    Boolean(initialData?.lat && initialData?.lng),
+  );
+  const [isReverseGeocoding, setIsReverseGeocoding] = useState<boolean>(false);
+  const [pendingWardFromMap, setPendingWardFromMap] = useState<string>("");
+
+  const allowEmptyWard = activeTab === "MAP" || hasUserPinned;
 
   const {
     register,
@@ -71,10 +110,12 @@ export default function AddressFormModal({
     reset,
     watch,
     setValue,
+    clearErrors,
     control,
     formState: { errors, isSubmitting },
   } = useForm<AddressFormData>({
     resolver: yupResolver(addressSchema),
+    context: { allowEmptyWard },
     values: initialData
       ? {
           recipientName: initialData.recipientName || "",
@@ -103,6 +144,24 @@ export default function AddressFormModal({
   const selectedCityName = watch("city");
 
   useEffect(() => {
+    if (allowEmptyWard) {
+      clearErrors("ward");
+    }
+  }, [allowEmptyWard, clearErrors]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setActiveTab("MANUAL");
+      setPinnedCoords({
+        lat: initialData?.lat || DEFAULT_COORDS.lat,
+        lng: initialData?.lng || DEFAULT_COORDS.lng,
+      });
+      setHasUserPinned(Boolean(initialData?.lat && initialData?.lng));
+      setPendingWardFromMap("");
+    }
+  }, [isOpen, initialData]);
+
+  useEffect(() => {
     if (!isOpen) return;
 
     const fetchProvinces = async () => {
@@ -122,48 +181,183 @@ export default function AddressFormModal({
     fetchProvinces();
   }, [isOpen]);
 
-  const fetchWardsByProvince = useCallback(async (cityName: string) => {
-    if (!cityName) {
-      setWards([]);
-      return;
-    }
+  const fetchWardsByProvince = useCallback(
+    async (cityName: string, autoMatchWard?: string) => {
+      if (!cityName) {
+        setWards([]);
+        return;
+      }
 
-    setLoadingWards(true);
-    try {
-      const resProvinces = await axios.get<Province[]>(
-        "https://provinces.open-api.vn/api/p/",
-      );
-      const foundProvince = resProvinces.data.find((p) => p.name === cityName);
-
-      if (foundProvince) {
-        const resDetail = await axios.get(
-          `https://provinces.open-api.vn/api/p/${foundProvince.code}?depth=3`,
+      setLoadingWards(true);
+      try {
+        const resProvinces = await axios.get<Province[]>(
+          "https://provinces.open-api.vn/api/p/",
+        );
+        const foundProvince = resProvinces.data.find(
+          (p) => p.name === cityName,
         );
 
-        if (resDetail.data && resDetail.data.districts) {
-          const allWards: Ward[] = resDetail.data.districts.flatMap(
-            (district: { wards?: Ward[] }) => district.wards || [],
+        if (foundProvince) {
+          const resDetail = await axios.get(
+            `https://provinces.open-api.vn/api/p/${foundProvince.code}?depth=3`,
           );
-          setWards(allWards);
-        } else {
-          setWards([]);
+
+          if (resDetail.data && resDetail.data.districts) {
+            const allWards: Ward[] = resDetail.data.districts.flatMap(
+              (district: { wards?: Ward[] }) => district.wards || [],
+            );
+            setWards(allWards);
+
+            if (autoMatchWard !== undefined) {
+              const targetNorm = normalizeAdminText(autoMatchWard);
+              const matched = targetNorm
+                ? allWards.find(
+                    (w) =>
+                      normalizeAdminText(w.name) === targetNorm ||
+                      normalizeAdminText(w.name).includes(targetNorm) ||
+                      targetNorm.includes(normalizeAdminText(w.name)),
+                  )
+                : undefined;
+
+              setValue("ward", matched ? matched.name : "", {
+                shouldValidate: !allowEmptyWard,
+              });
+            }
+          } else {
+            setWards([]);
+            if (autoMatchWard !== undefined) {
+              setValue("ward", "");
+            }
+          }
         }
+      } catch (error) {
+        console.error("Lỗi khi tải Phường/Xã:", error);
+        setWards([]);
+      } finally {
+        setLoadingWards(false);
       }
-    } catch (error) {
-      console.error("Lỗi khi tải Phường/Xã:", error);
-      setWards([]);
-    } finally {
-      setLoadingWards(false);
-    }
-  }, []);
+    },
+    [setValue, allowEmptyWard],
+  );
 
   useEffect(() => {
     if (selectedCityName) {
-      fetchWardsByProvince(selectedCityName);
+      fetchWardsByProvince(
+        selectedCityName,
+        pendingWardFromMap !== "" ? pendingWardFromMap : undefined,
+      );
+      if (pendingWardFromMap !== "") {
+        setPendingWardFromMap("");
+      }
     } else {
       setWards([]);
     }
-  }, [selectedCityName, fetchWardsByProvince]);
+  }, [selectedCityName, fetchWardsByProvince, pendingWardFromMap]);
+
+  const handleSelectMapLocation = async (lat: number, lng: number) => {
+    setPinnedCoords({ lat, lng });
+    setHasUserPinned(true);
+    setIsReverseGeocoding(true);
+    clearErrors("ward");
+
+    try {
+      const res = await axios.get(
+        "https://nominatim.openstreetmap.org/reverse",
+        {
+          params: {
+            format: "jsonv2",
+            lat,
+            lon: lng,
+            "accept-language": "vi",
+          },
+        },
+      );
+
+      const addr = res.data?.address || {};
+      const rawCity = addr.city || addr.state || addr.province || "";
+      const rawDistrict =
+        addr.city_district || addr.district || addr.county || "";
+      const rawWard =
+        addr.suburb ||
+        addr.quarter ||
+        addr.village ||
+        addr.town ||
+        addr.hamlet ||
+        "";
+
+      const placeName =
+        addr.amenity ||
+        addr.school ||
+        addr.hospital ||
+        addr.building ||
+        addr.shop ||
+        "";
+      const streetLine = [placeName, addr.house_number, addr.road]
+        .filter(Boolean)
+        .join(", ")
+        .trim();
+
+      const displayParts = (res.data?.display_name || "")
+        .split(",")
+        .map((s: string) => s.trim())
+        .filter(Boolean);
+
+      const fallbackLine =
+        streetLine ||
+        displayParts.slice(0, 2).join(", ") ||
+        `Vị trí đã ghim (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
+
+      setValue("line", fallbackLine, { shouldValidate: true });
+      setValue("district", rawDistrict || "");
+
+      let matchedWardName = "";
+      if (rawWard && wards.length > 0) {
+        const targetNorm = normalizeAdminText(rawWard);
+        const foundWard = wards.find(
+          (w) =>
+            normalizeAdminText(w.name) === targetNorm ||
+            normalizeAdminText(w.name).includes(targetNorm) ||
+            targetNorm.includes(normalizeAdminText(w.name)),
+        );
+        matchedWardName = foundWard ? foundWard.name : "";
+      }
+
+      if (rawCity && provinces.length > 0) {
+        const cityNorm = normalizeAdminText(rawCity);
+        const matchedProvince = provinces.find(
+          (p) =>
+            normalizeAdminText(p.name) === cityNorm ||
+            normalizeAdminText(p.name).includes(cityNorm) ||
+            cityNorm.includes(normalizeAdminText(p.name)),
+        );
+
+        if (matchedProvince) {
+          if (matchedProvince.name === selectedCityName) {
+            setValue("ward", matchedWardName, { shouldValidate: false });
+          } else {
+            setValue("ward", "");
+            setPendingWardFromMap(rawWard || "__EMPTY__");
+            setValue("city", matchedProvince.name, { shouldValidate: true });
+          }
+        } else {
+          setValue("ward", matchedWardName, { shouldValidate: false });
+        }
+      } else {
+        setValue("ward", matchedWardName, { shouldValidate: false });
+      }
+    } catch {
+      setValue("ward", "", { shouldValidate: false });
+      setValue(
+        "line",
+        `Vị trí đã ghim (${lat.toFixed(5)}, ${lng.toFixed(5)})`,
+        {
+          shouldValidate: true,
+        },
+      );
+    } finally {
+      setIsReverseGeocoding(false);
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -174,22 +368,29 @@ export default function AddressFormModal({
 
   const onSubmit = async (data: AddressFormData) => {
     try {
-      const coords = await getCoordinatesFromAddress(
-        data.line,
-        data.ward,
-        data.district || "",
-        data.city,
-      );
+      let finalLat = pinnedCoords.lat;
+      let finalLng = pinnedCoords.lng;
+
+      if (!hasUserPinned) {
+        const coords = await getCoordinatesFromAddress(
+          data.line,
+          data.ward || "",
+          data.district || "",
+          data.city,
+        );
+        finalLat = coords.lat ?? initialData?.lat ?? DEFAULT_COORDS.lat;
+        finalLng = coords.lng ?? initialData?.lng ?? DEFAULT_COORDS.lng;
+      }
 
       const payload = {
         recipientName: data.recipientName,
         phone: data.phone,
         line: data.line,
-        ward: data.ward,
+        ward: data.ward || "",
         district: data.district || "",
         city: data.city,
-        lat: coords.lat ?? initialData?.lat ?? 0,
-        lng: coords.lng ?? initialData?.lng ?? 0,
+        lat: finalLat,
+        lng: finalLng,
         default: !!data.isDefault,
         isDefault: !!data.isDefault,
       };
@@ -283,9 +484,53 @@ export default function AddressFormModal({
           </div>
 
           <div className="pt-2 border-t border-slate-100">
-            <h3 className="text-base font-bold text-slate-900 mb-3">
-              Địa chỉ nhận hàng
-            </h3>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+              <h3 className="text-base font-bold text-slate-900">
+                Địa chỉ nhận hàng
+              </h3>
+
+              <div className="inline-flex p-1 rounded-lg bg-slate-100 border border-slate-200/80 self-start">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("MANUAL")}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+                    activeTab === "MANUAL"
+                      ? "bg-white text-[#0d5c3a] shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <PencilSquareIcon className="w-3.5 h-3.5" />
+                  <span>Nhập thủ công</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("MAP")}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+                    activeTab === "MAP"
+                      ? "bg-white text-[#0d5c3a] shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <MapPinIcon className="w-3.5 h-3.5" />
+                  <span>Chọn vị trí</span>
+                </button>
+              </div>
+            </div>
+
+            {activeTab === "MAP" && (
+              <div className="mb-4 p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                <LocationMapPicker
+                  lat={pinnedCoords.lat}
+                  lng={pinnedCoords.lng}
+                  onSelectLocation={handleSelectMapLocation}
+                />
+                {isReverseGeocoding && (
+                  <p className="text-[11px] text-emerald-700 font-medium">
+                    Đang tự động nhận diện địa chỉ từ tọa độ...
+                  </p>
+                )}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
               <Controller
@@ -303,6 +548,7 @@ export default function AddressFormModal({
                     onChange={(val) => {
                       field.onChange(val);
                       setValue("ward", "");
+                      setHasUserPinned(false);
                     }}
                     error={errors.city?.message}
                   />
@@ -315,14 +561,20 @@ export default function AddressFormModal({
                 render={({ field }) => (
                   <SearchableSelect
                     label="Phường/Xã"
-                    required
+                    required={!allowEmptyWard}
                     options={wards}
-                    value={field.value}
-                    placeholder="-- Chọn Phường/Xã --"
+                    value={field.value || ""}
+                    placeholder={
+                      allowEmptyWard
+                        ? "-- Không bắt buộc khi chọn bản đồ --"
+                        : "-- Chọn Phường/Xã --"
+                    }
                     searchPlaceholder="Nhập 1-2 từ (VD: Tây Tựu, Dịch Vọng...)"
                     disabled={!selectedCityName || loadingWards}
-                    onChange={(val) => field.onChange(val)}
-                    error={errors.ward?.message}
+                    onChange={(val) => {
+                      field.onChange(val);
+                    }}
+                    error={allowEmptyWard ? undefined : errors.ward?.message}
                   />
                 )}
               />

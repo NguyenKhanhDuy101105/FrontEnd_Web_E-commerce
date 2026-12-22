@@ -146,6 +146,8 @@ export default function VouchersPage() {
     return `Giảm ${new Intl.NumberFormat("vi-VN").format(voucher.discountValue)} đ`;
   };
 
+  const hasOverflow = vouchers.length > 4;
+
   return (
     <div className="space-y-6">
       <div className="border-b border-slate-100 pb-4 flex items-center justify-between">
@@ -174,7 +176,11 @@ export default function VouchersPage() {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div
+          className={`grid grid-cols-1 md:grid-cols-2 gap-4 max-h-108 md:max-h-54 overflow-y-auto py-0.5 scroll-smooth scrollbar-thin [scrollbar-color:#cbd5e1_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-slate-100/80 [&::-webkit-scrollbar-track]:rounded-full [&::-webkit-scrollbar-thumb]:bg-slate-300 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-[#0d5c3a] ${
+            hasOverflow ? "pr-2" : ""
+          }`}
+        >
           {vouchers.map((voucher) => {
             const formattedExpiry =
               voucher.startDate && voucher.endDate

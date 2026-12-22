@@ -4,7 +4,10 @@ import { useEffect, useState, useMemo } from "react";
 import Link from "next/link";
 import { HeartIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import ProductCard, { ProductProps } from "@/src/components/common/ProductCard";
-import { wishlistService } from "@/src/services/customer/wishlistService";
+import {
+  wishlistService,
+  WishlistItem,
+} from "@/src/services/customer/wishlistService";
 import { cartService } from "@/src/services/customer/cartService";
 import { useBranch } from "@/src/context/BranchContext";
 import { useWishlist } from "@/src/context/WishlistContext";
@@ -19,24 +22,24 @@ const SORT_OPTIONS = [
   { key: "bestseller", label: "Sản phẩm bán chạy nhất" },
 ];
 
-interface RawWishlistItem {
-  id?: string | number;
-  productId?: string | number;
-  name?: string;
-  title?: string;
-  brandName?: string;
-  categoryName?: string;
-  imageUrl?: string;
-  image?: string;
-  displayPrice?: number;
-  price?: number;
-  basePrice?: number;
-  originalPrice?: number;
-  discountPercent?: number;
-  unit?: string;
-  stockQuantity?: number;
-  product?: RawWishlistItem;
-}
+type FlexibleWishlistItem = WishlistItem & {
+  id?: string | number | null;
+  productId?: string | number | null;
+  name?: string | null;
+  title?: string | null;
+  brandName?: string | null;
+  categoryName?: string | null;
+  imageUrl?: string | null;
+  image?: string | null;
+  displayPrice?: number | null;
+  price?: number | null;
+  basePrice?: number | null;
+  originalPrice?: number | null;
+  discountPercent?: number | null;
+  unit?: string | null;
+  stockQuantity?: number | null;
+  product?: FlexibleWishlistItem | null;
+};
 
 export default function WishlistPage() {
   const { branchId } = useBranch();
@@ -54,26 +57,26 @@ export default function WishlistPage() {
         const res = await wishlistService.getWishlist();
         if (res.status === "success" && Array.isArray(res.data)) {
           const mapped: ProductProps[] = res.data.map(
-            (item: RawWishlistItem) => {
-              const p = item.product || item;
+            (item: FlexibleWishlistItem) => {
+              const p = item.product ?? item;
               const productIdStr = String(
-                p.id || p.productId || item.productId,
+                p.id ?? p.productId ?? item.productId ?? "",
               );
               const currentPrice = p.displayPrice ?? p.price ?? 0;
 
               return {
                 id: productIdStr,
                 slug: productIdStr,
-                title: p.name || p.title || "",
-                brand: p.brandName || p.categoryName || "URBANMART",
-                image: p.imageUrl || p.image || "/images/Banner1.jpeg",
+                title: p.name ?? p.title ?? "",
+                brand: p.brandName ?? p.categoryName ?? "URBANMART",
+                image: p.imageUrl ?? p.image ?? "/images/Banner1.jpeg",
                 price: currentPrice,
                 originalPrice:
                   p.basePrice && p.basePrice > currentPrice
                     ? p.basePrice
-                    : p.originalPrice,
+                    : (p.originalPrice ?? undefined),
                 discountPercent: p.discountPercent || undefined,
-                unit: p.unit || "Cái",
+                unit: p.unit ?? "Cái",
                 stockQuantity: p.stockQuantity ?? 1,
                 isWishlisted: true,
                 isLiked: true,
@@ -260,8 +263,8 @@ export default function WishlistPage() {
             </Link>
           </div>
         ) : (
-          <div className="max-h-170 sm:max-h-182.5 overflow-y-auto overflow-x-hidden pr-1.5">
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4">
+          <div className="max-h-[72vh] overflow-y-auto overflow-x-hidden pr-2 scrollbar-thin scrollbar-thumb-slate-300 hover:scrollbar-thumb-slate-400 scrollbar-track-slate-100">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4 pb-2">
               {sortedProducts.map((product, index) => (
                 <ProductCard
                   key={product.id || `wishlist-item-${index}`}

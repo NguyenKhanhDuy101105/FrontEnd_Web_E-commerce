@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import ShippingPolicyModal from "./ShippingPolicyModal";
 
 interface CheckoutSummarySectionProps {
@@ -22,7 +22,19 @@ export default function CheckoutSummarySection({
   onSubmitOrder,
 }: CheckoutSummarySectionProps) {
   const [isPolicyModalOpen, setIsPolicyModalOpen] = useState(false);
-  const grandTotal = Math.max(0, subTotal + shippingFee - discountAmount);
+  const [isMounted, setIsMounted] = useState(false);
+
+  useEffect(() => {
+    setIsMounted(true);
+  }, []);
+
+  const visibleSubTotal = isMounted ? subTotal : 0;
+  const visibleShippingFee = isMounted ? shippingFee : 0;
+  const visibleDiscountAmount = isMounted ? discountAmount : 0;
+  const grandTotal = Math.max(
+    0,
+    visibleSubTotal + visibleShippingFee - visibleDiscountAmount,
+  );
 
   return (
     <>
@@ -31,7 +43,7 @@ export default function CheckoutSummarySection({
           <div className="flex items-center justify-between">
             <span className="text-slate-500 font-medium">Tổng tạm tính</span>
             <span className="font-bold text-slate-900">
-              {subTotal.toLocaleString("vi-VN")}đ
+              {visibleSubTotal.toLocaleString("vi-VN")}đ
             </span>
           </div>
 
@@ -48,18 +60,18 @@ export default function CheckoutSummarySection({
                 Xem chi tiết
               </button>
               <span className="font-bold text-slate-900 text-xs">
-                {shippingFee > 0
-                  ? `+${shippingFee.toLocaleString("vi-VN")}đ`
+                {visibleShippingFee > 0
+                  ? `+${visibleShippingFee.toLocaleString("vi-VN")}đ`
                   : "0đ"}
               </span>
             </div>
           </div>
 
-          {discountAmount > 0 && (
+          {visibleDiscountAmount > 0 && (
             <div className="flex items-center justify-between text-emerald-600">
               <span className="font-medium">Giảm giá voucher</span>
               <span className="font-bold">
-                -{discountAmount.toLocaleString("vi-VN")}đ
+                -{visibleDiscountAmount.toLocaleString("vi-VN")}đ
               </span>
             </div>
           )}

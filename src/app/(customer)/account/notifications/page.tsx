@@ -282,7 +282,7 @@ export default function NotificationsPage() {
       ) : (
         <div
           ref={listContainerRef}
-          className="max-h-120 overflow-y-auto pr-1.5 space-y-3 scroll-smooth"
+          className="max-h-120 overflow-y-auto pr-2 space-y-3 scroll-smooth scrollbar-thin [scrollbar-color:#cbd5e1_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-slate-100/80 [&::-webkit-scrollbar-track]:rounded-full [&::-webkit-scrollbar-thumb]:bg-slate-300 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-[#0d5c3a]"
         >
           {notifications.map((item) => (
             <NotificationCard

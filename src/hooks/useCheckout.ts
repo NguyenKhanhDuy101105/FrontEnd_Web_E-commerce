@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import axiosClient from "@/src/lib/axiosClient";
 import { showToast } from "@/src/utils/toast";
@@ -9,10 +9,16 @@ import { CartItemResponse, OrderPayload } from "@/src/types/checkout";
 import { orderBadgeManager } from "@/src/utils/orderBadgeEvent";
 import { useCart } from "@/src/context/CartContext";
 import { vnpayService } from "@/src/services/customer/vnpayService";
+import { getCoordinatesFromAddress } from "@/src/utils/geocoding";
 import { isNearOrOutsideClosingTime } from "./checkout/checkoutHelpers";
 import { useCheckoutShipping } from "./checkout/useCheckoutShipping";
 import { useCheckoutCart } from "./checkout/useCheckoutCart";
 import { useCheckoutVoucher } from "./checkout/useCheckoutVoucher";
+
+const DEFAULT_SHIPPING_COORDS = {
+  lat: 21.028511,
+  lng: 105.804817,
+};
 
 export function useCheckout() {
   const router = useRouter();
@@ -33,9 +39,9 @@ export function useCheckout() {
   });
   const voucher = useCheckoutVoucher(cart.subTotal);
 
-  if (cart.subTotal !== cachedSubTotal) {
+  useEffect(() => {
     setCachedSubTotal(cart.subTotal);
-  }
+  }, [cart.subTotal]);
 
   const handleCreateOrder = async () => {
     if (!shipping.selectedBranch) {
@@ -76,15 +82,21 @@ export function useCheckout() {
         orderPayload.recipientName = shipping.selectedAddress.recipientName;
         orderPayload.recipientPhone = shipping.selectedAddress.phone;
       } else {
-        const { recipientName, recipientPhone, line, ward, district, city } =
-          shipping.otherRecipient;
+        const {
+          recipientName,
+          recipientPhone,
+          line,
+          ward,
+          district,
+          city,
+          lat,
+          lng,
+        } = shipping.otherRecipient;
 
         if (
           !recipientName?.trim() ||
           !recipientPhone?.trim() ||
           !line?.trim() ||
-          !ward?.trim() ||
-          !district?.trim() ||
           !city?.trim()
         ) {
           showToast.error("Vui lòng điền đầy đủ thông tin người nhận mới!");
@@ -95,13 +107,27 @@ export function useCheckout() {
           .map((p) => p?.trim())
           .filter(Boolean);
 
+        let finalLat = lat;
+        let finalLng = lng;
+
+        if (typeof finalLat !== "number" || typeof finalLng !== "number") {
+          const coords = await getCoordinatesFromAddress(
+            line.trim(),
+            ward?.trim() || "",
+            district?.trim() || "",
+            city.trim(),
+          );
+          finalLat = coords.lat ?? DEFAULT_SHIPPING_COORDS.lat;
+          finalLng = coords.lng ?? DEFAULT_SHIPPING_COORDS.lng;
+        }
+
         orderPayload.receiveFrom = null;
         orderPayload.receiveTo = null;
         orderPayload.recipientName = recipientName.trim();
         orderPayload.recipientPhone = recipientPhone.trim();
         orderPayload.shippingAddress = otherParts.join(", ");
-        orderPayload.shippingLat = 21.028511;
-        orderPayload.shippingLng = 105.804817;
+        orderPayload.shippingLat = finalLat;
+        orderPayload.shippingLng = finalLng;
       }
     } else {
       const [startHourStr, endHourStr] = shipping.selectedTimeSlot.split("-");

@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import axios from "axios";
 import {
   AdminBranchItem,
   SaveAdminBranchRequest,
 } from "@/src/services/admin/adminBranchService";
+import LocationMapPicker from "@/src/app/(customer)/account/address/components/LocationMapPicker";
 import { showToast } from "@/src/utils/toast";
 import {
   BuildingStorefrontIcon,
@@ -30,6 +32,11 @@ interface AddBranchModalProps {
   onSave: (payload: SaveAdminBranchRequest) => Promise<void> | void;
   serverErrors?: BranchFormErrors;
 }
+
+const DEFAULT_COORDS = {
+  lat: 21.02851,
+  lng: 105.804817,
+};
 
 const DAYS_OF_WEEK = [
   { key: "mon", label: "Thứ 2" },
@@ -111,8 +118,12 @@ const buildInitialFormState = (
     return {
       name: initialData.name.slice(0, 150),
       address: initialData.address.slice(0, 255),
-      lat: initialData.lat,
-      lng: initialData.lng,
+      lat: Number.isFinite(Number(initialData.lat))
+        ? Number(initialData.lat)
+        : DEFAULT_COORDS.lat,
+      lng: Number.isFinite(Number(initialData.lng))
+        ? Number(initialData.lng)
+        : DEFAULT_COORDS.lng,
       phone: sanitizePhone(initialData.phone),
       deliveryRadiusKm: clampDeliveryRadius(initialData.deliveryRadiusKm),
       isWarehouse: initialData.isWarehouse,
@@ -124,8 +135,8 @@ const buildInitialFormState = (
   return {
     name: "",
     address: "",
-    lat: 21.02851,
-    lng: 105.804817,
+    lat: DEFAULT_COORDS.lat,
+    lng: DEFAULT_COORDS.lng,
     phone: "",
     deliveryRadiusKm: 5,
     isWarehouse: false,
@@ -151,7 +162,8 @@ export default function AddBranchModal({
   const [radiusInput, setRadiusInput] = useState<string>(() =>
     String(clampDeliveryRadius(initialData?.deliveryRadiusKm ?? 5)),
   );
-
+  const [showMapPicker, setShowMapPicker] = useState<boolean>(true);
+  const [isReverseGeocoding, setIsReverseGeocoding] = useState<boolean>(false);
   const [errors, setErrors] = useState<BranchFormErrors>({});
 
   useEffect(() => {
@@ -160,6 +172,7 @@ export default function AddBranchModal({
     setErrors({});
     setFormData(nextState);
     setRadiusInput(String(nextState.deliveryRadiusKm));
+    setShowMapPicker(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialData?.id, isOpen]);
 
@@ -188,6 +201,91 @@ export default function AddBranchModal({
       return `Tên chi nhánh "${cleaned}" đã tồn tại. Vui lòng nhập tên khác.`;
     }
     return undefined;
+  };
+
+  const handleSelectMapLocation = async (lat: number, lng: number) => {
+    const roundedLat = Number(lat.toFixed(6));
+    const roundedLng = Number(lng.toFixed(6));
+
+    setFormData((prev) => ({
+      ...prev,
+      lat: roundedLat,
+      lng: roundedLng,
+    }));
+
+    if (errors.coordinates) {
+      setErrors((prev) => ({ ...prev, coordinates: undefined }));
+    }
+
+    setIsReverseGeocoding(true);
+    try {
+      const res = await axios.get(
+        "https://nominatim.openstreetmap.org/reverse",
+        {
+          params: {
+            format: "jsonv2",
+            lat: roundedLat,
+            lon: roundedLng,
+            "accept-language": "vi",
+          },
+        },
+      );
+
+      const addr = res.data?.address || {};
+      const placeName =
+        addr.amenity ||
+        addr.school ||
+        addr.hospital ||
+        addr.building ||
+        addr.shop ||
+        "";
+      const streetPart = [placeName, addr.house_number, addr.road]
+        .filter(Boolean)
+        .join(", ");
+      const wardPart =
+        addr.suburb ||
+        addr.quarter ||
+        addr.village ||
+        addr.town ||
+        addr.hamlet ||
+        "";
+      const districtPart =
+        addr.city_district || addr.district || addr.county || "";
+      const cityPart = addr.city || addr.state || addr.province || "";
+
+      const structuredAddress = [streetPart, wardPart, districtPart, cityPart]
+        .filter(Boolean)
+        .join(", ");
+
+      const fallbackDisplay = (res.data?.display_name || "")
+        .split(",")
+        .slice(0, 4)
+        .map((s: string) => s.trim())
+        .filter(Boolean)
+        .join(", ");
+
+      const resolvedAddress = sanitizeBranchAddress(
+        structuredAddress || fallbackDisplay,
+      )
+        .trim()
+        .replace(/\s+/g, " ");
+
+      if (resolvedAddress) {
+        setFormData((prev) => ({
+          ...prev,
+          lat: roundedLat,
+          lng: roundedLng,
+          address: resolvedAddress,
+        }));
+        if (errors.address) {
+          setErrors((prev) => ({ ...prev, address: undefined }));
+        }
+      }
+    } catch {
+      // Giữ nguyên tọa độ đã ghim nếu reverse geocoding tạm thời gián đoạn
+    } finally {
+      setIsReverseGeocoding(false);
+    }
   };
 
   const handleDayTimeChange = (
@@ -244,7 +342,6 @@ export default function AddBranchModal({
       (b) => !initialData || b.id !== initialData.id,
     );
 
-    // 1. Validate Tên chi nhánh (không được trống + không được trùng)
     if (!trimmedName) {
       newErrors.name = "Vui lòng nhập tên chi nhánh.";
     } else {
@@ -256,7 +353,6 @@ export default function AddBranchModal({
       }
     }
 
-    // 2. Validate Địa chỉ chi tiết (không được trống + không trùng)
     if (!trimmedAddress) {
       newErrors.address = "Vui lòng nhập địa chỉ chi tiết.";
     } else {
@@ -268,14 +364,12 @@ export default function AddBranchModal({
       }
     }
 
-    // 3. Validate Số điện thoại (không được trống + đúng 10 chữ số)
     if (!trimmedPhone) {
       newErrors.phone = "Vui lòng nhập số điện thoại.";
     } else if (!/^\d{10}$/.test(trimmedPhone)) {
       newErrors.phone = "Số điện thoại phải gồm đúng 10 chữ số.";
     }
 
-    // 4. Validate Bán kính giao hàng (1 - 40 km)
     if (
       !Number.isInteger(dataToCheck.deliveryRadiusKm) ||
       dataToCheck.deliveryRadiusKm < 1 ||
@@ -285,17 +379,19 @@ export default function AddBranchModal({
         "Bán kính giao hàng phải là số nguyên từ 1 đến 40 km.";
     }
 
-    // 5. Validate Tọa độ
-    const duplicateCoordBranch = otherBranches.find(
-      (b) =>
-        Math.abs(Number(b.lat) - currentLat) < 1e-6 &&
-        Math.abs(Number(b.lng) - currentLng) < 1e-6,
-    );
-    if (duplicateCoordBranch) {
-      newErrors.coordinates = `Tọa độ (${currentLat}, ${currentLng}) trùng với chi nhánh "${duplicateCoordBranch.name}".`;
+    if (!Number.isFinite(currentLat) || !Number.isFinite(currentLng)) {
+      newErrors.coordinates = "Tọa độ không hợp lệ.";
+    } else {
+      const duplicateCoordBranch = otherBranches.find(
+        (b) =>
+          Math.abs(Number(b.lat) - currentLat) < 1e-6 &&
+          Math.abs(Number(b.lng) - currentLng) < 1e-6,
+      );
+      if (duplicateCoordBranch) {
+        newErrors.coordinates = `Tọa độ (${currentLat}, ${currentLng}) trùng với chi nhánh "${duplicateCoordBranch.name}".`;
+      }
     }
 
-    // 6. Validate Giờ hoạt động
     if (dataToCheck.openingHours) {
       for (const day of DAYS_OF_WEEK) {
         const { open, close } = parseTimeRange(
@@ -353,6 +449,13 @@ export default function AddBranchModal({
 
     await onSave(cleanedPayload);
   };
+
+  const mapLat = Number.isFinite(Number(formData.lat))
+    ? Number(formData.lat)
+    : DEFAULT_COORDS.lat;
+  const mapLng = Number.isFinite(Number(formData.lng))
+    ? Number(formData.lng)
+    : DEFAULT_COORDS.lng;
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
@@ -638,12 +741,37 @@ export default function AddBranchModal({
             </div>
           </div>
 
-          {/* Nhóm 2: Tọa độ bản đồ */}
-          <div className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/50 space-y-2">
-            <div className="flex items-center gap-1.5 font-semibold text-slate-700">
-              <MapPinIcon className="w-4 h-4 text-emerald-600" />
-              <span>Tọa độ định vị (GPS)</span>
+          {/* Nhóm 2: Tọa độ & Chọn vị trí trên bản đồ (Pin Map) */}
+          <div className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/50 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-semibold text-slate-700">
+                <MapPinIcon className="w-4 h-4 text-emerald-600" />
+                <span>Tọa độ định vị (GPS) & Bản đồ</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowMapPicker((prev) => !prev)}
+                className="text-[11px] text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer"
+              >
+                {showMapPicker ? "Thu gọn bản đồ" : "Chọn trên bản đồ"}
+              </button>
             </div>
+
+            {showMapPicker && (
+              <div className="p-2.5 rounded-lg bg-white border border-slate-200/90 space-y-1.5">
+                <LocationMapPicker
+                  lat={mapLat}
+                  lng={mapLng}
+                  onSelectLocation={handleSelectMapLocation}
+                />
+                {isReverseGeocoding && (
+                  <p className="text-[11px] text-emerald-700 font-medium">
+                    Đang tự động cập nhật địa chỉ từ vị trí đã ghim...
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">
@@ -797,7 +925,8 @@ export default function AddBranchModal({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-lg bg-emerald-700 text-white font-semibold hover:bg-emerald-800 shadow-xs transition-colors cursor-pointer"
+              disabled={isReverseGeocoding}
+              className="px-5 py-2 rounded-lg bg-emerald-700 text-white font-semibold hover:bg-emerald-800 disabled:opacity-60 shadow-xs transition-colors cursor-pointer"
             >
               {initialData ? "Cập nhật chi nhánh" : "Tạo chi nhánh"}
             </button>

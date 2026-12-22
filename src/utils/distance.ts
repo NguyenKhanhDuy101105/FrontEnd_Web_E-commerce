@@ -1,4 +1,3 @@
-// Tính khoảng cách Haversine giữa 2 điểm tọa độ (km)
 export function calculateHaversineDistance(
   lat1: number,
   lon1: number,
@@ -19,5 +18,5 @@ export function calculateHaversineDistance(
       Math.sin(dLon / 2);
 
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return Math.round(R * c * 10) / 10; // Làm tròn 1 chữ số thập phân
+  return Math.round(R * c * 10) / 10;
 }

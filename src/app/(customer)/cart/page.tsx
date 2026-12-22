@@ -9,6 +9,9 @@ import {
   HomeIcon,
   ExclamationTriangleIcon,
   ArrowPathIcon,
+  ChevronUpIcon,
+  ChevronDownIcon,
+  ChevronUpDownIcon,
 } from "@heroicons/react/24/outline";
 import { useBranch } from "@/src/context/BranchContext";
 import { useCart, CartItem } from "@/src/context/CartContext";
@@ -20,6 +23,15 @@ import {
 import CartItemRow from "./(components)/CartItemRow";
 import CartSummarySidebar from "./(components)/CartSummarySidebar";
 import ClearCartConfirmModal from "./(components)/ClearCartConfirmModal";
+
+type CartSortField = "unitPrice" | "quantity" | "subtotal" | null;
+type SortDirection = "asc" | "desc";
+
+const SORT_LABELS: { field: Exclude<CartSortField, null>; label: string }[] = [
+  { field: "unitPrice", label: "Đơn giá" },
+  { field: "quantity", label: "Số lượng" },
+  { field: "subtotal", label: "Thành tiền" },
+];
 
 const DESIRED_QTY_STORAGE_KEY = "cart_desired_quantities";
 
@@ -62,6 +74,9 @@ export default function CartPage() {
     Record<string, boolean>
   >({});
 
+  const [sortField, setSortField] = useState<CartSortField>(null);
+  const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
+
   const lastSyncedBranchRef = useRef<string | null>(null);
   const isSyncRunningRef = useRef<boolean>(false);
   const updateQuantityRef = useRef(updateQuantity);
@@ -78,7 +93,6 @@ export default function CartPage() {
     refreshCart();
   }, [refreshCart]);
 
-  // Đồng bộ số lượng mong muốn ban đầu cho các item đã hợp lệ với chi nhánh hiện tại
   useEffect(() => {
     if (!branchId || isLoading || isSyncRunningRef.current) return;
     const savedMap = readDesiredQuantities();
@@ -227,6 +241,37 @@ export default function CartPage() {
       return item;
     });
   }, [cartItems, outOfStockAtBranchMap]);
+
+  const handleToggleSort = (field: Exclude<CartSortField, null>) => {
+    if (sortField !== field) {
+      setSortField(field);
+      setSortDirection("asc");
+    } else if (sortDirection === "asc") {
+      setSortDirection("desc");
+    } else {
+      setSortField(null);
+      setSortDirection("asc");
+    }
+  };
+
+  const sortedCartItems: CartItem[] = useMemo(() => {
+    if (!sortField) return effectiveCartItems;
+
+    const multiplier = sortDirection === "asc" ? 1 : -1;
+
+    return [...effectiveCartItems].sort((a, b) => {
+      const valA =
+        sortField === "subtotal"
+          ? a.subtotal || a.unitPrice * a.quantity
+          : a[sortField];
+      const valB =
+        sortField === "subtotal"
+          ? b.subtotal || b.unitPrice * b.quantity
+          : b[sortField];
+
+      return (valA - valB) * multiplier;
+    });
+  }, [effectiveCartItems, sortField, sortDirection]);
 
   const availableItems = useMemo(() => {
     return effectiveCartItems.filter((item) => {
@@ -413,6 +458,17 @@ export default function CartPage() {
     router.push("/checkout");
   };
 
+  const renderSortIcon = (field: Exclude<CartSortField, null>) => {
+    if (sortField !== field) {
+      return <ChevronUpDownIcon className="w-3.5 h-3.5 text-slate-400" />;
+    }
+    return sortDirection === "asc" ? (
+      <ChevronUpIcon className="w-3.5 h-3.5 text-emerald-600 stroke-2" />
+    ) : (
+      <ChevronDownIcon className="w-3.5 h-3.5 text-emerald-600 stroke-2" />
+    );
+  };
+
   const renderSeverityBadge = (severity: string) => {
     switch (severity) {
       case "DANGEROUS":
@@ -588,35 +644,99 @@ export default function CartPage() {
               )}
 
               <div className="bg-white rounded-lg p-3.5 sm:p-6 shadow-xs border border-slate-100 space-y-4">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100 text-xs sm:text-sm">
-                  <label className="flex items-center space-x-2 font-bold text-slate-800 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      disabled={
-                        availableItems.length === 0 ||
-                        isSyncingBranch ||
-                        hasPendingBranchSync
-                      }
-                      checked={isAllSelected}
-                      onChange={handleToggleSelectAll}
-                      className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500 cursor-pointer disabled:opacity-40"
-                    />
-                    <span className="truncate max-w-50 sm:max-w-none">
-                      {selectedBranch?.name || "UrbanMart"} (
-                      {effectiveSelectedItemIds.length}/{availableItems.length}{" "}
-                      chọn)
-                    </span>
-                  </label>
+                <div className="pb-3 border-b border-slate-100 text-xs sm:text-sm space-y-2.5">
+                  <div className="flex items-center justify-between gap-3 sm:gap-4">
+                    <label className="flex items-center space-x-2 font-bold text-slate-800 cursor-pointer select-none flex-1 min-w-0">
+                      <input
+                        type="checkbox"
+                        disabled={
+                          availableItems.length === 0 ||
+                          isSyncingBranch ||
+                          hasPendingBranchSync
+                        }
+                        checked={isAllSelected}
+                        onChange={handleToggleSelectAll}
+                        className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500 cursor-pointer disabled:opacity-40 shrink-0"
+                      />
+                      <span className="truncate">
+                        {selectedBranch?.name || "UrbanMart"} (
+                        {effectiveSelectedItemIds.length}/
+                        {availableItems.length} chọn)
+                      </span>
+                    </label>
 
-                  <div className="hidden sm:flex items-center space-x-12 pr-2 font-semibold text-slate-500">
-                    <span>Đơn giá</span>
-                    <span>Số lượng</span>
-                    <span>Thành tiền</span>
+                    <div className="hidden sm:flex items-center gap-3 sm:gap-4 pr-3 font-semibold text-slate-500 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSort("unitPrice")}
+                        title="Sắp xếp theo đơn giá"
+                        className={`w-20 md:w-24 flex items-center justify-end gap-1 transition-colors cursor-pointer select-none ${
+                          sortField === "unitPrice"
+                            ? "text-emerald-700 font-bold"
+                            : "hover:text-slate-800"
+                        }`}
+                      >
+                        <span>Đơn giá</span>
+                        {renderSortIcon("unitPrice")}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSort("quantity")}
+                        title="Sắp xếp theo số lượng"
+                        className={`w-24 md:w-28 flex items-center justify-center gap-1 transition-colors cursor-pointer select-none ${
+                          sortField === "quantity"
+                            ? "text-emerald-700 font-bold"
+                            : "hover:text-slate-800"
+                        }`}
+                      >
+                        <span>Số lượng</span>
+                        {renderSortIcon("quantity")}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSort("subtotal")}
+                        title="Sắp xếp theo thành tiền"
+                        className={`w-20 md:w-24 flex items-center justify-end gap-1 transition-colors cursor-pointer select-none ${
+                          sortField === "subtotal"
+                            ? "text-emerald-700 font-bold"
+                            : "hover:text-slate-800"
+                        }`}
+                      >
+                        <span>Thành tiền</span>
+                        {renderSortIcon("subtotal")}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex sm:hidden items-center gap-1.5 overflow-x-auto pt-0.5">
+                    <span className="text-[11px] text-slate-400 shrink-0">
+                      Sắp xếp:
+                    </span>
+                    {SORT_LABELS.map(({ field, label }) => {
+                      const isActive = sortField === field;
+                      return (
+                        <button
+                          key={field}
+                          type="button"
+                          onClick={() => handleToggleSort(field)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold shrink-0 cursor-pointer transition-colors ${
+                            isActive
+                              ? "border-emerald-600 bg-emerald-50 text-emerald-700"
+                              : "border-slate-200 bg-white text-slate-600"
+                          }`}
+                        >
+                          <span>{label}</span>
+                          {renderSortIcon(field)}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
                 <div className="max-h-115 overflow-y-auto space-y-4 sm:space-y-6 divide-y divide-slate-100 pr-1.5 scrollbar-thin scrollbar-thumb-slate-200">
-                  {effectiveCartItems.map((item) => (
+                  {sortedCartItems.map((item) => (
                     <CartItemRow
                       key={item.itemId}
                       item={item}

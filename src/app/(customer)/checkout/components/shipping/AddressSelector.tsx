@@ -65,12 +65,12 @@ export default function AddressSelector({
                 onClick={() => onSelectAddress(addr)}
                 className={`relative p-3.5 rounded-xl border-2 transition-all cursor-pointer bg-white min-h-27.5 flex flex-col justify-between overflow-hidden ${
                   isSelected
-                    ? "border-emerald-600 bg-white shadow-xs"
+                    ? "border-emerald-700 bg-white shadow-xs"
                     : "border-slate-200 hover:border-slate-300"
                 }`}
               >
                 {isSelected && (
-                  <div className="absolute top-0 right-0 w-7 h-7 bg-emerald-600 rounded-bl-xl flex items-center justify-center">
+                  <div className="absolute top-0 right-0 w-7 h-7 bg-emerald-700 rounded-bl-xl flex items-center justify-center">
                     <CheckIcon className="w-4 h-4 text-white stroke-[2.5]" />
                   </div>
                 )}

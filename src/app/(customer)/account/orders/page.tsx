@@ -7,6 +7,7 @@ import React, {
   useMemo,
   useRef,
 } from "react";
+import { ArrowsUpDownIcon } from "@heroicons/react/24/outline";
 import orderService, {
   OrderGroup,
   OrderSummary,
@@ -28,6 +29,15 @@ import { orderBadgeManager } from "@/src/utils/orderBadgeEvent";
 
 type OrderFilterTab = OrderGroup | "REFUND";
 
+type OrderSortOption =
+  | "DATE_DESC"
+  | "DATE_ASC"
+  | "PRICE_DESC"
+  | "PRICE_ASC"
+  | "UNREVIEWED_FIRST";
+
+const PAGE_SIZE = 10;
+
 const ORDER_GROUPS: { key: OrderFilterTab; label: string }[] = [
   { key: "ALL", label: "Đơn hàng hiện tại" },
   { key: "PENDING", label: "Chờ xác nhận" },
@@ -39,24 +49,70 @@ const ORDER_GROUPS: { key: OrderFilterTab; label: string }[] = [
   { key: "REFUND", label: "Hoàn tiền" },
 ];
 
+const SORT_OPTIONS: { key: OrderSortOption; label: string }[] = [
+  { key: "DATE_DESC", label: "Ngày đặt: Mới nhất" },
+  { key: "DATE_ASC", label: "Ngày đặt: Cũ nhất" },
+  { key: "PRICE_DESC", label: "Giá trị đơn: Cao đến thấp" },
+  { key: "PRICE_ASC", label: "Giá trị đơn: Thấp đến cao" },
+  { key: "UNREVIEWED_FIRST", label: "Đánh giá: Chưa đánh giá trước" },
+];
+
 const REFUND_PAYMENT_STATUSES = [
   "REFUND_PENDING",
   "REFUND_REQUIRED",
   "REFUNDED",
 ];
 
+function isOrderReviewed(order: OrderSummary): boolean {
+  const candidate = order as OrderSummary & {
+    isReviewed?: boolean;
+    reviewed?: boolean;
+    hasReviewed?: boolean;
+  };
+  return Boolean(
+    candidate.isReviewed ??
+    candidate.reviewed ??
+    candidate.hasReviewed ??
+    false,
+  );
+}
+
+function getOrderTotalAmount(order: OrderSummary): number {
+  const candidate = order as OrderSummary & {
+    finalAmount?: number;
+    totalPrice?: number;
+    totalAmount?: number;
+  };
+  return Number(
+    candidate.finalAmount ?? candidate.totalAmount ?? candidate.totalPrice ?? 0,
+  );
+}
+
+function getOrderCreatedTime(order: OrderSummary): number {
+  const candidate = order as OrderSummary & {
+    createdAt?: string;
+    orderDate?: string;
+  };
+  const rawDate = candidate.createdAt ?? candidate.orderDate;
+  if (!rawDate) return 0;
+  const time = new Date(rawDate).getTime();
+  return Number.isNaN(time) ? 0 : time;
+}
+
 export default function OrderManagementPage() {
   const [activeGroup, setActiveGroup] = useState<OrderFilterTab>("ALL");
-  const [orders, setOrders] = useState<OrderSummary[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [sortBy, setSortBy] = useState<OrderSortOption>("DATE_DESC");
+  const [allOrders, setAllOrders] = useState<OrderSummary[]>([]);
+  const [initialLoading, setInitialLoading] = useState<boolean>(true);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [payingId, setPayingId] = useState<string | null>(null);
 
   const [page, setPage] = useState<number>(0);
-  const [totalPages, setTotalPages] = useState<number>(0);
 
-  // Lưu danh sách ID các đơn đã có yêu cầu trả hàng
   const [returnOrderIds, setReturnOrderIds] = useState<Set<string>>(new Set());
+  const [reviewedOrderIds, setReviewedOrderIds] = useState<Set<string>>(
+    new Set(),
+  );
 
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [cancellingOrder, setCancellingOrder] = useState<{
@@ -74,38 +130,29 @@ export default function OrderManagementPage() {
     code: string;
   } | null>(null);
 
-  const [statusCounts, setStatusCounts] = useState<StatusCounts>({
-    pending: 0,
-    processing: 0,
-    shipping: 0,
-    deliveredPending: 0,
-    completed: 0,
-  });
-
   const tabsContainerRef = useRef<HTMLDivElement | null>(null);
+  const hasLoadedOnceRef = useRef<boolean>(false);
 
   useEffect(() => {
     orderBadgeManager.clearUnread();
   }, []);
 
-  const fetchOrders = useCallback(async () => {
-    setLoading(true);
+  const fetchAllOrders = useCallback(async (showSkeleton = false) => {
+    if (showSkeleton && !hasLoadedOnceRef.current) {
+      setInitialLoading(true);
+    }
     try {
-      const isClientFilteredTab =
-        activeGroup === "REFUND" || activeGroup === "RETURNED";
-
       const res = await orderService.getOrders({
-        page: isClientFilteredTab ? 0 : page,
-        size: isClientFilteredTab ? 100 : 20,
-        group: isClientFilteredTab ? "ALL" : activeGroup,
+        page: 0,
+        size: 100,
+        group: "ALL",
       });
 
       if (res.status === "success" && res.data) {
         const fetchedOrders = res.data.content || [];
-        setOrders(fetchedOrders);
-        setTotalPages(isClientFilteredTab ? 0 : res.data.totalPages || 0);
+        setAllOrders(fetchedOrders);
+        hasLoadedOnceRef.current = true;
 
-        // Kiểm tra các đơn COMPLETED / RETURNED xem đơn nào đã có phiếu hoàn hàng
         const candidateOrders = fetchedOrders.filter(
           (o) => o.status === "COMPLETED" || o.status === "RETURNED",
         );
@@ -123,9 +170,7 @@ export default function OrderManagementPage() {
                 ) {
                   return ord.id;
                 }
-              } catch {
-                // Bỏ qua nếu đơn chưa có phiếu trả hàng
-              }
+              } catch {}
               return null;
             }),
           );
@@ -139,73 +184,120 @@ export default function OrderManagementPage() {
           });
         }
       } else {
-        setOrders([]);
-        setTotalPages(0);
+        setAllOrders([]);
       }
     } catch (error) {
       console.error("Lỗi khi lấy danh sách đơn hàng:", error);
       showToast.error("Không thể tải danh sách đơn hàng!");
-      setOrders([]);
+      setAllOrders([]);
     } finally {
-      setLoading(false);
-    }
-  }, [page, activeGroup]);
-
-  const fetchStatusCounts = useCallback(async () => {
-    try {
-      const res = await orderService.getOrders({
-        page: 0,
-        size: 100,
-        group: "ALL",
-      });
-      if (res.status === "success" && res.data?.content) {
-        const allList = res.data.content;
-        setStatusCounts({
-          pending: allList.filter((o) => o.status === "PENDING").length,
-          processing: allList.filter((o) => o.status === "PROCESSING").length,
-          shipping: allList.filter(
-            (o) => o.status === "SHIPPING" || o.status === "READY_FOR_PICKUP",
-          ).length,
-          deliveredPending: allList.filter(
-            (o) => o.status === "DELIVERED_PENDING_CONFIRMATION",
-          ).length,
-          completed: allList.filter((o) => o.status === "COMPLETED").length,
-        });
-      }
-    } catch (error) {
-      console.error("Lỗi tính tổng trạng thái đơn hàng:", error);
+      setInitialLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchOrders();
-    fetchStatusCounts();
-  }, [fetchOrders, fetchStatusCounts]);
+    fetchAllOrders(true);
+  }, [fetchAllOrders]);
 
-  const displayedOrders = useMemo(() => {
+  const statusCounts = useMemo<StatusCounts>(() => {
+    return {
+      pending: allOrders.filter((o) => o.status === "PENDING").length,
+      processing: allOrders.filter((o) => o.status === "PROCESSING").length,
+      shipping: allOrders.filter(
+        (o) => o.status === "SHIPPING" || o.status === "READY_FOR_PICKUP",
+      ).length,
+      deliveredPending: allOrders.filter(
+        (o) => o.status === "DELIVERED_PENDING_CONFIRMATION",
+      ).length,
+      completed: allOrders.filter((o) => o.status === "COMPLETED").length,
+    };
+  }, [allOrders]);
+
+  const sortedFilteredOrders = useMemo(() => {
+    let filtered = allOrders;
+
     if (activeGroup === "ALL") {
-      return orders.filter(
+      filtered = allOrders.filter(
         (o) =>
           o.status !== "COMPLETED" &&
           o.status !== "CANCELLED" &&
           o.status !== "RETURNED",
       );
-    }
-    if (activeGroup === "RETURNED") {
-      return orders.filter(
+    } else if (activeGroup === "PENDING") {
+      filtered = allOrders.filter((o) => o.status === "PENDING");
+    } else if (activeGroup === "PROCESSING") {
+      filtered = allOrders.filter((o) => o.status === "PROCESSING");
+    } else if (activeGroup === "WAITING") {
+      filtered = allOrders.filter(
+        (o) =>
+          o.status === "SHIPPING" ||
+          o.status === "READY_FOR_PICKUP" ||
+          o.status === "DELIVERED_PENDING_CONFIRMATION",
+      );
+    } else if (activeGroup === "COMPLETED") {
+      filtered = allOrders.filter((o) => o.status === "COMPLETED");
+    } else if (activeGroup === "CANCELLED") {
+      filtered = allOrders.filter((o) => o.status === "CANCELLED");
+    } else if (activeGroup === "RETURNED") {
+      filtered = allOrders.filter(
         (o) => o.status === "RETURNED" || returnOrderIds.has(o.id),
       );
-    }
-    if (activeGroup === "REFUND") {
-      return orders.filter((o) =>
+    } else if (activeGroup === "REFUND") {
+      filtered = allOrders.filter((o) =>
         REFUND_PAYMENT_STATUSES.includes(o.paymentStatus),
       );
     }
-    return orders;
-  }, [orders, activeGroup, returnOrderIds]);
+
+    const list = [...filtered];
+
+    list.sort((a, b) => {
+      if (sortBy === "PRICE_DESC") {
+        return getOrderTotalAmount(b) - getOrderTotalAmount(a);
+      }
+      if (sortBy === "PRICE_ASC") {
+        return getOrderTotalAmount(a) - getOrderTotalAmount(b);
+      }
+      if (sortBy === "DATE_ASC") {
+        return getOrderCreatedTime(a) - getOrderCreatedTime(b);
+      }
+      if (sortBy === "UNREVIEWED_FIRST") {
+        const aCanReview = a.status === "COMPLETED";
+        const bCanReview = b.status === "COMPLETED";
+
+        if (aCanReview !== bCanReview) {
+          return aCanReview ? -1 : 1;
+        }
+
+        const aReviewed = isOrderReviewed(a) || reviewedOrderIds.has(a.id);
+        const bReviewed = isOrderReviewed(b) || reviewedOrderIds.has(b.id);
+
+        if (aReviewed !== bReviewed) {
+          return aReviewed ? 1 : -1;
+        }
+
+        return getOrderCreatedTime(b) - getOrderCreatedTime(a);
+      }
+      return getOrderCreatedTime(b) - getOrderCreatedTime(a);
+    });
+
+    return list;
+  }, [allOrders, activeGroup, returnOrderIds, reviewedOrderIds, sortBy]);
+
+  const totalPages = Math.ceil(sortedFilteredOrders.length / PAGE_SIZE);
+
+  const displayedOrders = useMemo(() => {
+    const start = page * PAGE_SIZE;
+    return sortedFilteredOrders.slice(start, start + PAGE_SIZE);
+  }, [sortedFilteredOrders, page]);
 
   const handleGroupChange = (group: OrderFilterTab) => {
+    if (group === activeGroup) return;
     setActiveGroup(group);
+    setPage(0);
+  };
+
+  const handleSortChange = (nextSort: OrderSortOption) => {
+    setSortBy(nextSort);
     setPage(0);
   };
 
@@ -244,8 +336,7 @@ export default function OrderManagementPage() {
       const res = await orderService.confirmReceived(orderId);
       if (res.status === "success") {
         showToast.success("Xác nhận đã nhận hàng thành công!");
-        fetchOrders();
-        fetchStatusCounts();
+        fetchAllOrders(false);
       }
     } catch (error) {
       console.error("Lỗi xác nhận nhận hàng:", error);
@@ -256,13 +347,12 @@ export default function OrderManagementPage() {
   };
 
   const handleCancelSuccess = (updatedOrder: OrderDetail) => {
-    setOrders((prev) =>
+    setAllOrders((prev) =>
       prev.map((o) =>
         o.id === updatedOrder.id ? { ...o, status: updatedOrder.status } : o,
       ),
     );
-    fetchOrders();
-    fetchStatusCounts();
+    fetchAllOrders(false);
   };
 
   return (
@@ -287,7 +377,7 @@ export default function OrderManagementPage() {
                   key={tab.key}
                   type="button"
                   onClick={() => handleGroupChange(tab.key)}
-                  className={`px-3.5 py-2 text-xs font-bold rounded-lg whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                  className={`px-3.5 py-2 text-xs font-bold rounded-lg whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     isActive
                       ? "bg-emerald-600 text-white shadow-xs"
                       : "bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
@@ -299,57 +389,93 @@ export default function OrderManagementPage() {
             })}
           </div>
 
-          {loading ? (
-            <div className="space-y-3 py-4">
-              {Array.from({ length: 3 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="h-28 bg-slate-100 rounded-lg animate-pulse border border-slate-100"
-                />
-              ))}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50/80 px-3.5 py-2 rounded-xl border border-slate-100">
+            <p className="text-xs text-slate-500">
+              Hiển thị{" "}
+              <span className="font-bold text-slate-800">
+                {sortedFilteredOrders.length}
+              </span>{" "}
+              đơn hàng
+            </p>
+
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor="order-sort-select"
+                className="text-xs font-medium text-slate-500 flex items-center gap-1 shrink-0"
+              >
+                <ArrowsUpDownIcon className="w-3.5 h-3.5 text-slate-400" />
+                <span>Sắp xếp:</span>
+              </label>
+              <select
+                id="order-sort-select"
+                value={sortBy}
+                onChange={(e) =>
+                  handleSortChange(e.target.value as OrderSortOption)
+                }
+                className="text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-emerald-600 cursor-pointer"
+              >
+                {SORT_OPTIONS.map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
             </div>
-          ) : displayedOrders.length === 0 ? (
-            <div className="py-16 text-center space-y-2">
-              <p className="text-sm font-bold text-slate-700">
-                Không tìm thấy đơn hàng nào
-              </p>
-              <p className="text-xs text-slate-400">
-                {activeGroup === "ALL"
-                  ? "Bạn hiện tại không có đơn hàng nào đang trong quá trình xử lý."
-                  : activeGroup === "REFUND"
-                    ? "Bạn không có đơn hàng nào đang chờ hoàn tiền hoặc đã hoàn tiền."
-                    : activeGroup === "RETURNED"
-                      ? "Bạn chưa có đơn hàng nào đang yêu cầu hoặc đã trả hàng."
-                      : "Bạn chưa có đơn hàng nào trong danh mục này."}
-              </p>
-            </div>
-          ) : (
-            <div className="max-h-118 overflow-y-auto pr-1 space-y-3 scrollbar-thin scrollbar-thumb-slate-200">
-              {displayedOrders.map((order) => (
-                <OrderCard
-                  key={order.id}
-                  order={order}
-                  isConfirming={confirmingId === order.id}
-                  isCancelling={cancellingOrder?.id === order.id}
-                  isPaying={payingId === order.id}
-                  hasReturnSubmitted={returnOrderIds.has(order.id)}
-                  onViewDetail={setSelectedOrderId}
-                  onPayOrder={handlePayOrder}
-                  onCancelOrder={(o) =>
-                    setCancellingOrder({
-                      id: o.id,
-                      code: o.orderCode,
-                      paymentMethod: o.paymentMethod,
-                      paymentStatus: o.paymentStatus,
-                    })
-                  }
-                  onReturnOrder={setReturningOrder}
-                  onReviewOrder={setReviewingOrder}
-                  onConfirmReceived={handleConfirmReceived}
-                />
-              ))}
-            </div>
-          )}
+          </div>
+
+          <div className="min-h-80">
+            {initialLoading ? (
+              <div className="space-y-3 py-4">
+                {Array.from({ length: 3 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="h-28 bg-slate-100 rounded-lg animate-pulse border border-slate-100"
+                  />
+                ))}
+              </div>
+            ) : displayedOrders.length === 0 ? (
+              <div className="py-16 text-center space-y-2">
+                <p className="text-sm font-bold text-slate-700">
+                  Không tìm thấy đơn hàng nào
+                </p>
+                <p className="text-xs text-slate-400">
+                  {activeGroup === "ALL"
+                    ? "Bạn hiện tại không có đơn hàng nào đang trong quá trình xử lý."
+                    : activeGroup === "REFUND"
+                      ? "Bạn không có đơn hàng nào đang chờ hoàn tiền hoặc đã hoàn tiền."
+                      : activeGroup === "RETURNED"
+                        ? "Bạn chưa có đơn hàng nào đang yêu cầu hoặc đã trả hàng."
+                        : "Bạn chưa có đơn hàng nào trong danh mục này."}
+                </p>
+              </div>
+            ) : (
+              <div className="max-h-118 overflow-y-auto pr-1 space-y-3 scrollbar-thin scrollbar-thumb-slate-200">
+                {displayedOrders.map((order) => (
+                  <OrderCard
+                    key={order.id}
+                    order={order}
+                    isConfirming={confirmingId === order.id}
+                    isCancelling={cancellingOrder?.id === order.id}
+                    isPaying={payingId === order.id}
+                    hasReturnSubmitted={returnOrderIds.has(order.id)}
+                    onViewDetail={setSelectedOrderId}
+                    onPayOrder={handlePayOrder}
+                    onCancelOrder={(o) =>
+                      setCancellingOrder({
+                        id: o.id,
+                        code: o.orderCode,
+                        paymentMethod: o.paymentMethod,
+                        paymentStatus: o.paymentStatus,
+                      })
+                    }
+                    onReturnOrder={setReturningOrder}
+                    onReviewOrder={setReviewingOrder}
+                    onConfirmReceived={handleConfirmReceived}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -368,8 +494,7 @@ export default function OrderManagementPage() {
           orderId={selectedOrderId}
           onClose={() => setSelectedOrderId(null)}
           onOrderUpdated={() => {
-            fetchOrders();
-            fetchStatusCounts();
+            fetchAllOrders(false);
           }}
         />
       )}
@@ -389,8 +514,7 @@ export default function OrderManagementPage() {
           onClose={() => setReturningOrder(null)}
           onSuccess={() => {
             setReturnOrderIds((prev) => new Set(prev).add(returningOrder.id));
-            fetchOrders();
-            fetchStatusCounts();
+            fetchAllOrders(false);
           }}
         />
       )}
@@ -401,7 +525,8 @@ export default function OrderManagementPage() {
           orderCode={reviewingOrder.code}
           onClose={() => setReviewingOrder(null)}
           onSuccess={() => {
-            fetchOrders();
+            setReviewedOrderIds((prev) => new Set(prev).add(reviewingOrder.id));
+            fetchAllOrders(false);
           }}
         />
       )}
