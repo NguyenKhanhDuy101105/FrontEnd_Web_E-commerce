@@ -35,6 +35,7 @@ export default function CheckoutSummarySection({
     0,
     visibleSubTotal + visibleShippingFee - visibleDiscountAmount,
   );
+  const isButtonDisabled = !isMounted || isSubmitting || isDisabled;
 
   return (
     <>
@@ -94,7 +95,7 @@ export default function CheckoutSummarySection({
           <button
             type="button"
             onClick={onSubmitOrder}
-            disabled={isSubmitting || isDisabled}
+            disabled={isButtonDisabled}
             className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none disabled:cursor-not-allowed text-white rounded-lg font-bold text-xs transition-all shadow-md cursor-pointer flex flex-col items-center justify-center gap-0.5"
           >
             <span className="text-sm tracking-wide font-black">

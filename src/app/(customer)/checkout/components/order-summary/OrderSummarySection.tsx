@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 
@@ -30,6 +30,14 @@ export default function OrderSummarySection({
   cartItems,
   loading = false,
 }: OrderSummarySectionProps) {
+  const [hasMounted, setHasMounted] = useState(false);
+
+  useEffect(() => {
+    setHasMounted(true);
+  }, []);
+
+  const isLoadingState = !hasMounted || loading;
+
   return (
     <div className="bg-white rounded-lg border border-slate-200/80 p-4 sm:p-5 shadow-xs space-y-4">
       <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -42,7 +50,7 @@ export default function OrderSummarySection({
         </Link>
       </div>
 
-      {loading ? (
+      {isLoadingState ? (
         <div className="py-6 text-center text-xs text-slate-400 animate-pulse">
           Đang cập nhật giỏ hàng theo chi nhánh...
         </div>

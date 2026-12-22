@@ -54,7 +54,8 @@ export default function ShippingPolicyModal({
               Bảng giá cước phí vận chuyển
             </h3>
             <p className="text-xs text-slate-500">
-              Áp dụng theo khoảng cách giao hàng và giá trị đơn hàng
+              Áp dụng theo khoảng cách giao hàng (tối đa 40 km) và giá trị đơn
+              hàng
             </p>
           </div>
         </div>
@@ -72,7 +73,7 @@ export default function ShippingPolicyModal({
             <tbody className="divide-y divide-slate-100 text-slate-700">
               <tr className="hover:bg-slate-50/70">
                 <td className="py-2.5 px-3 font-semibold text-slate-900">
-                  0–5 km
+                  0–3 km
                 </td>
                 <td className="py-2.5 px-3">10.000đ</td>
                 <td className="py-2.5 px-3 font-semibold text-emerald-600">
@@ -84,7 +85,7 @@ export default function ShippingPolicyModal({
               </tr>
               <tr className="hover:bg-slate-50/70">
                 <td className="py-2.5 px-3 font-semibold text-slate-900">
-                  Trên 5–15 km
+                  Trên 3–10 km
                 </td>
                 <td className="py-2.5 px-3">20.000đ</td>
                 <td className="py-2.5 px-3 font-medium text-amber-700">
@@ -96,7 +97,7 @@ export default function ShippingPolicyModal({
               </tr>
               <tr className="hover:bg-slate-50/70">
                 <td className="py-2.5 px-3 font-semibold text-slate-900">
-                  Trên 15–30 km
+                  Trên 10–20 km
                 </td>
                 <td className="py-2.5 px-3">30.000đ</td>
                 <td className="py-2.5 px-3 font-medium text-amber-700">
@@ -108,7 +109,19 @@ export default function ShippingPolicyModal({
               </tr>
               <tr className="hover:bg-slate-50/70">
                 <td className="py-2.5 px-3 font-semibold text-slate-900">
-                  Trên 30 km
+                  Trên 20–30 km
+                </td>
+                <td className="py-2.5 px-3">40.000đ</td>
+                <td className="py-2.5 px-3 font-medium text-amber-700">
+                  Giảm 50% (20.000đ)
+                </td>
+                <td className="py-2.5 px-3 font-semibold text-emerald-600">
+                  Miễn phí
+                </td>
+              </tr>
+              <tr className="hover:bg-slate-50/70">
+                <td className="py-2.5 px-3 font-semibold text-slate-900">
+                  Trên 30–40 km
                 </td>
                 <td className="py-2.5 px-3">40.000đ</td>
                 <td className="py-2.5 px-3 font-medium text-amber-700">
@@ -122,10 +135,17 @@ export default function ShippingPolicyModal({
           </table>
         </div>
 
-        <div className="rounded-xl bg-emerald-50/70 border border-emerald-100 p-3 text-xs text-emerald-900">
-          <span className="font-bold">Lưu ý:</span> Miễn phí 100% cước vận
-          chuyển khi chọn hình thức{" "}
-          <span className="font-semibold">Nhận hàng tại chi nhánh</span>.
+        <div className="rounded-xl bg-emerald-50/70 border border-emerald-100 p-3 text-xs text-emerald-900 space-y-1">
+          <p>
+            <span className="font-bold">Lưu ý:</span> Miễn phí 100% cước vận
+            chuyển khi chọn hình thức{" "}
+            <span className="font-semibold">Nhận hàng tại chi nhánh</span>.
+          </p>
+          <p>
+            Hệ thống chỉ hỗ trợ giao hàng tận nơi trong phạm vi tối đa{" "}
+            <span className="font-semibold">40 km</span> tính từ chi nhánh đã
+            chọn.
+          </p>
         </div>
 
         <div className="flex justify-end">

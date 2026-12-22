@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import axiosClient from "@/src/lib/axiosClient";
 import { showToast } from "@/src/utils/toast";
@@ -19,6 +19,12 @@ const DEFAULT_SHIPPING_COORDS = {
   lat: 21.028511,
   lng: 105.804817,
 };
+
+interface StashedCartItem {
+  branchId: string;
+  productId: string;
+  quantity: number;
+}
 
 export function useCheckout() {
   const router = useRouter();
@@ -39,9 +45,23 @@ export function useCheckout() {
   });
   const voucher = useCheckoutVoucher(cart.subTotal);
 
-  useEffect(() => {
+  if (cachedSubTotal !== cart.subTotal) {
     setCachedSubTotal(cart.subTotal);
-  }, [cart.subTotal]);
+  }
+
+  const restoreStashedCart = async (items: StashedCartItem[]) => {
+    for (const oldItem of items) {
+      try {
+        await cartService.addToCart({
+          branchId: oldItem.branchId,
+          productId: oldItem.productId,
+          quantity: oldItem.quantity,
+        });
+      } catch {
+        // Bỏ qua nếu sản phẩm cũ không còn đủ tồn kho
+      }
+    }
+  };
 
   const handleCreateOrder = async () => {
     if (!shipping.selectedBranch) {
@@ -154,18 +174,57 @@ export function useCheckout() {
     }
 
     setIsSubmitting(true);
+
+    let stashedCartItems: StashedCartItem[] = [];
+    const targetBranchId = shipping.selectedBranch.id;
+
     try {
       if (isBuyNow) {
         const buyNowItem = cart.cartItems[0] as CartItemResponse;
+        const buyNowProductId = buyNowItem.productId || buyNowItem.id || "";
+        const buyNowQty = buyNowItem.quantity || 1;
+
+        // 1. Lấy giỏ hàng hiện tại trên server trước khi thao tác Mua ngay
+        const currentCartRes = await cartService.getCart();
+        const serverItems = currentCartRes?.data?.items || [];
+
+        if (serverItems.length > 0) {
+          stashedCartItems = serverItems
+            .map((item) => ({
+              branchId: item.branchId || targetBranchId,
+              productId: item.productId,
+              quantity: item.quantity,
+            }))
+            .filter((item) => Boolean(item.productId));
+
+          // 2. Xóa tạm giỏ hàng hiện tại để POST /api/orders chỉ tạo đơn cho sản phẩm Mua ngay
+          try {
+            await cartService.clearCart();
+          } catch {
+            for (const item of serverItems) {
+              if (item.itemId) {
+                await cartService.removeCartItem(item.itemId).catch(() => {});
+              }
+            }
+          }
+        }
+
+        // 3. Thêm duy nhất sản phẩm Mua ngay vào giỏ hàng
         await cartService.addToCart({
-          branchId: shipping.selectedBranch.id,
-          productId: buyNowItem.productId || buyNowItem.id || "",
-          quantity: buyNowItem.quantity || 1,
+          branchId: targetBranchId,
+          productId: buyNowProductId,
+          quantity: buyNowQty,
         });
       }
 
       const response = await axiosClient.post("/api/orders", orderPayload);
       const orderData = response.data?.data || response.data;
+
+      // 4. Khôi phục lại các sản phẩm đã có sẵn trong giỏ hàng trước đó (nếu có)
+      if (isBuyNow && stashedCartItems.length > 0) {
+        await restoreStashedCart(stashedCartItems);
+        stashedCartItems = [];
+      }
 
       if (typeof window !== "undefined") {
         sessionStorage.setItem(
@@ -229,6 +288,15 @@ export function useCheckout() {
       );
       router.push("/");
     } catch (error: unknown) {
+      // Khôi phục lại giỏ hàng ban đầu nếu đặt đơn Mua ngay thất bại
+      if (isBuyNow && stashedCartItems.length > 0) {
+        try {
+          await cartService.clearCart().catch(() => {});
+          await restoreStashedCart(stashedCartItems);
+          await refreshCart();
+        } catch {}
+      }
+
       console.error("Lỗi khi tạo đơn hàng:", error);
       let errorMessage = "Đặt hàng thất bại. Vui lòng thử lại!";
       if (

@@ -26,7 +26,7 @@ const formatAxisMoney = (value: number) => {
 export default function RevenueChart({ data, loading }: RevenueChartProps) {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
-  const series = data?.series || [];
+  const series = useMemo(() => data?.series ?? [], [data?.series]);
 
   const metrics = useMemo(() => {
     if (series.length === 0) {
@@ -143,28 +143,50 @@ export default function RevenueChart({ data, loading }: RevenueChartProps) {
     };
   }, [series, metrics.maxRevenue]);
 
+  const xAxisLabels = useMemo(() => {
+    const pts = chartGeometry.points;
+    if (pts.length === 0) return [];
+    if (pts.length <= 8) {
+      return pts.map((pt, idx) => ({ idx, pt }));
+    }
+
+    const step = Math.ceil(pts.length / 7);
+    const result: { idx: number; pt: (typeof pts)[number] }[] = [];
+
+    for (let i = 0; i < pts.length; i += step) {
+      if (pts.length - 1 - i < Math.ceil(step / 2) && i !== pts.length - 1) {
+        continue;
+      }
+      result.push({ idx: i, pt: pts[i] });
+    }
+
+    if (result[result.length - 1]?.idx !== pts.length - 1) {
+      result.push({ idx: pts.length - 1, pt: pts[pts.length - 1] });
+    }
+
+    return result;
+  }, [chartGeometry.points]);
+
   const avgOrderRating = Number(data?.summary?.averageOrderRating ?? 0);
   const avgProductRating = Number(data?.summary?.averageProductRating ?? 0);
   const totalOrderReviews = Number(data?.summary?.totalOrderReviews ?? 0);
   const totalProductReviews = Number(data?.summary?.totalProductReviews ?? 0);
 
-  const labelStep = series.length > 16 ? Math.ceil(series.length / 10) : 1;
-
   return (
-    <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/70 flex flex-col justify-between h-full space-y-5">
+    <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200/80 shadow-2xs flex flex-col justify-between h-full space-y-5 overflow-hidden">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h3 className="text-base font-semibold text-slate-900">
+          <h3 className="text-base sm:text-lg font-bold text-slate-900">
             Biến động Doanh thu
           </h3>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
             {data?.fromDate && data?.toDate
               ? `Từ: ${new Date(data.fromDate).toLocaleDateString("vi-VN")} – Đến: ${new Date(data.toDate).toLocaleDateString("vi-VN")}`
               : "Diễn biến doanh thu thực tế và mục tiêu kế hoạch"}
           </p>
         </div>
 
-        <div className="flex items-center gap-4 text-xs text-slate-500">
+        <div className="flex items-center gap-4 text-xs sm:text-sm font-medium text-slate-600">
           <div className="flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block" />
             <span>Doanh thu thực</span>
@@ -177,49 +199,50 @@ export default function RevenueChart({ data, loading }: RevenueChartProps) {
       </div>
 
       {loading && series.length === 0 ? (
-        <div className="h-64 rounded-xl bg-slate-50/70 border border-slate-100 flex items-center justify-center text-xs text-slate-400">
+        <div className="h-64 rounded-xl bg-slate-50 border border-slate-200/70 flex items-center justify-center text-xs sm:text-sm text-slate-500">
           Đang tải dữ liệu biểu đồ...
         </div>
       ) : series.length === 0 ? (
-        <div className="h-64 rounded-xl bg-slate-50/70 border border-slate-100 flex items-center justify-center text-xs text-slate-400">
+        <div className="h-64 rounded-xl bg-slate-50 border border-slate-200/70 flex items-center justify-center text-xs sm:text-sm text-slate-500">
           Chưa có dữ liệu doanh thu trong giai đoạn này.
         </div>
       ) : (
         <div className="space-y-3">
           {activePoint && (
-            <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50/90 border border-slate-200/70 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200/80 text-xs sm:text-sm">
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-emerald-600" />
-                <span className="font-semibold text-slate-800">
+                <span className="font-bold text-slate-800">
                   {activePoint.dayOfWeekLabel
-                    ? `${activePoint.dayOfWeekLabel}`
+                    ? `${activePoint.dayOfWeekLabel}, `
                     : ""}
+                  {new Date(activePoint.date).toLocaleDateString("vi-VN")}
                 </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-4 tabular-nums">
-                <span className="text-slate-500">
+                <span className="text-slate-600">
                   Doanh thu:{" "}
-                  <strong className="font-semibold text-slate-900">
+                  <strong className="font-bold text-slate-900">
                     {(activePoint.actualRevenue || 0).toLocaleString("vi-VN")} đ
                   </strong>
                 </span>
-                <span className="text-slate-500">
+                <span className="text-slate-600">
                   Mục tiêu:{" "}
-                  <strong className="font-medium text-slate-700">
+                  <strong className="font-semibold text-slate-800">
                     {(activePoint.targetRevenue || 0).toLocaleString("vi-VN")} đ
                   </strong>
                 </span>
-                <span className="text-slate-500">
+                <span className="text-slate-600">
                   Đơn hàng:{" "}
-                  <strong className="font-semibold text-slate-900">
+                  <strong className="font-bold text-slate-900">
                     {(activePoint.orderCount || 0).toLocaleString("vi-VN")}
                   </strong>
                   <span
-                    className={`ml-1.5 text-[11px] font-medium ${
+                    className={`ml-1.5 text-xs font-semibold ${
                       (activePoint.orderGrowthPercent ?? 0) >= 0
-                        ? "text-emerald-600"
-                        : "text-rose-500"
+                        ? "text-emerald-700"
+                        : "text-rose-600"
                     }`}
                   >
                     ({(activePoint.orderGrowthPercent ?? 0) >= 0 ? "+" : ""}
@@ -231,16 +254,16 @@ export default function RevenueChart({ data, loading }: RevenueChartProps) {
           )}
 
           <div className="relative flex gap-2 pt-1">
-            <div className="flex flex-col justify-between text-[10px] text-slate-400 font-mono tabular-nums py-3 text-right w-11 shrink-0 select-none">
+            <div className="flex flex-col justify-between text-xs text-slate-500 font-medium tabular-nums py-3 text-right w-12 shrink-0 select-none">
               <span>{formatAxisMoney(metrics.maxRevenue)}</span>
               <span>{formatAxisMoney(metrics.maxRevenue / 2)}</span>
               <span>0</span>
             </div>
 
-            <div className="flex-1 min-w-0">
+            <div className="flex-1 min-w-0 overflow-hidden">
               <svg
                 viewBox={`0 0 ${chartGeometry.width} ${chartGeometry.height}`}
-                className="w-full h-48 overflow-visible"
+                className="w-full h-48 block"
                 preserveAspectRatio="none"
               >
                 <defs>
@@ -342,27 +365,24 @@ export default function RevenueChart({ data, loading }: RevenueChartProps) {
                 })}
               </svg>
 
-              <div className="flex items-center justify-between px-1 pt-1 text-[10px] font-mono text-slate-400 tabular-nums">
-                {series.map((pt, idx) => {
-                  const showLabel =
-                    idx === 0 ||
-                    idx === series.length - 1 ||
-                    idx % labelStep === 0;
+              <div className="relative h-5 mt-1 text-xs font-medium text-slate-500 tabular-nums select-none">
+                {xAxisLabels.map(({ idx, pt }) => {
+                  const leftPercent = (pt.x / chartGeometry.width) * 100;
                   const isSelected = idx === activeIndex;
+                  const dateObj = new Date(pt.data.date);
+
                   return (
                     <span
-                      key={pt.date}
+                      key={pt.data.date}
+                      style={{ left: `${leftPercent}%` }}
                       onMouseEnter={() => setHoveredIndex(idx)}
-                      className={`cursor-pointer transition-colors ${
+                      className={`absolute top-0 -translate-x-1/2 whitespace-nowrap cursor-pointer transition-colors ${
                         isSelected
-                          ? "text-slate-900 font-semibold"
-                          : showLabel
-                            ? "opacity-100"
-                            : "opacity-0 hidden sm:inline"
+                          ? "text-slate-900 font-bold"
+                          : "hover:text-slate-800"
                       }`}
                     >
-                      {new Date(pt.date).getDate()}/
-                      {new Date(pt.date).getMonth() + 1}
+                      {dateObj.getDate()}/{dateObj.getMonth() + 1}
                     </span>
                   );
                 })}
@@ -372,38 +392,38 @@ export default function RevenueChart({ data, loading }: RevenueChartProps) {
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-slate-100 text-xs">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-slate-100 text-xs sm:text-sm">
         <div>
-          <span className="text-slate-400 block mb-0.5">Đỉnh doanh thu</span>
-          <span className="font-semibold text-slate-800 tabular-nums">
+          <span className="text-slate-500 block mb-0.5">Đỉnh doanh thu</span>
+          <span className="font-bold text-slate-900 tabular-nums">
             {metrics.peakRevenuePoint
               ? `${(metrics.peakRevenuePoint.actualRevenue || 0).toLocaleString("vi-VN")} đ (${new Date(metrics.peakRevenuePoint.date).toLocaleDateString("vi-VN")})`
               : "—"}
           </span>
         </div>
         <div>
-          <span className="text-slate-400 block mb-0.5">
+          <span className="text-slate-500 block mb-0.5">
             Tổng đơn & Hoàn thành KPI
           </span>
-          <span className="font-semibold text-emerald-700 tabular-nums">
+          <span className="font-bold text-emerald-700 tabular-nums">
             {metrics.totalOrdersInPeriod.toLocaleString("vi-VN")} đơn •{" "}
             {metrics.kpiRate}% KPI
           </span>
         </div>
         <div>
-          <span className="text-slate-400 block mb-0.5">
+          <span className="text-slate-500 block mb-0.5">
             Đánh giá khách hàng
           </span>
           {data?.summary ? (
-            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800 tabular-nums">
-              <StarIcon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span className="inline-flex items-center gap-1.5 font-bold text-slate-900 tabular-nums">
+              <StarIcon className="w-4 h-4 text-amber-400 shrink-0" />
               <span>
                 {avgOrderRating.toFixed(1)} ({totalOrderReviews} đơn) •{" "}
                 {avgProductRating.toFixed(1)} ({totalProductReviews} SP)
               </span>
             </span>
           ) : (
-            <span className="font-semibold text-slate-800">—</span>
+            <span className="font-bold text-slate-900">—</span>
           )}
         </div>
       </div>

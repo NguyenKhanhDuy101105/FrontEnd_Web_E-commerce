@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import axiosClient from "@/src/lib/axiosClient";
 import { showToast } from "@/src/utils/toast";
 import { calculateHaversineDistance } from "@/src/utils/distance";
+import { getCoordinatesFromAddress } from "@/src/utils/geocoding";
 import { BranchOpeningHours } from "@/src/services/customer/branchService";
 import { Address } from "@/src/app/(customer)/checkout/components/shipping/AddressSelector";
 import { BranchNearby } from "@/src/app/(customer)/checkout/components/shipping/BranchAndNoteSelector";
@@ -130,81 +131,161 @@ export function useCheckoutShipping(subTotal: number) {
     fetchAddresses();
   }, []);
 
-  const fetchAndCalculateBranches = useCallback(
-    async (currentAddress: Address | null) => {
-      setLoadingBranch(true);
-      try {
-        const response = await axiosClient.get("/api/branches", {
+  const resolveActiveCoords = useCallback(async (): Promise<{
+    lat: number;
+    lng: number;
+  } | null> => {
+    if (recipientMode === "OTHER") {
+      if (
+        typeof otherRecipient.lat === "number" &&
+        typeof otherRecipient.lng === "number"
+      ) {
+        return { lat: otherRecipient.lat, lng: otherRecipient.lng };
+      }
+      if (otherRecipient.line?.trim() && otherRecipient.city?.trim()) {
+        const geocoded = await getCoordinatesFromAddress(
+          otherRecipient.line.trim(),
+          otherRecipient.ward?.trim() || "",
+          otherRecipient.district?.trim() || "",
+          otherRecipient.city.trim(),
+        );
+        if (
+          typeof geocoded.lat === "number" &&
+          typeof geocoded.lng === "number"
+        ) {
+          return { lat: geocoded.lat, lng: geocoded.lng };
+        }
+      }
+      return null;
+    }
+
+    if (selectedAddress) {
+      if (
+        typeof selectedAddress.lat === "number" &&
+        typeof selectedAddress.lng === "number" &&
+        selectedAddress.lat !== 0 &&
+        selectedAddress.lng !== 0
+      ) {
+        return { lat: selectedAddress.lat, lng: selectedAddress.lng };
+      }
+
+      const addrAny = selectedAddress as Address & {
+        line?: string;
+        street?: string;
+        ward?: string;
+        district?: string;
+        city?: string;
+        fullAddress?: string;
+      };
+      const lineStr =
+        addrAny.line || addrAny.street || addrAny.fullAddress || "";
+      if (lineStr) {
+        const geocoded = await getCoordinatesFromAddress(
+          lineStr,
+          addrAny.ward || "",
+          addrAny.district || "",
+          addrAny.city || "",
+        );
+        if (
+          typeof geocoded.lat === "number" &&
+          typeof geocoded.lng === "number"
+        ) {
+          return { lat: geocoded.lat, lng: geocoded.lng };
+        }
+      }
+    }
+
+    return null;
+  }, [
+    recipientMode,
+    otherRecipient.lat,
+    otherRecipient.lng,
+    otherRecipient.line,
+    otherRecipient.ward,
+    otherRecipient.district,
+    otherRecipient.city,
+    selectedAddress,
+  ]);
+
+  const fetchAndCalculateBranches = useCallback(async () => {
+    setLoadingBranch(true);
+    try {
+      const [response, activeCoords] = await Promise.all([
+        axiosClient.get("/api/branches", {
           params: { page: 0, size: 50 },
-        });
+        }),
+        resolveActiveCoords(),
+      ]);
 
-        const rawData = response.data?.data;
-        const branchList: BranchResponseWithHours[] =
-          rawData?.content || (Array.isArray(rawData) ? rawData : []);
+      const rawData = response.data?.data;
+      const branchList: BranchResponseWithHours[] =
+        rawData?.content || (Array.isArray(rawData) ? rawData : []);
 
-        if (branchList.length > 0) {
-          const hoursLookup: Record<string, BranchOpeningHours> = {};
+      if (branchList.length > 0) {
+        const hoursLookup: Record<string, BranchOpeningHours> = {};
 
-          const branchesWithDistance: BranchNearby[] = branchList.map((b) => {
-            if (b.openingHours) {
-              hoursLookup[b.id] = b.openingHours;
-            }
-
-            const distance =
-              currentAddress?.lat && currentAddress?.lng && b.lat && b.lng
-                ? calculateHaversineDistance(
-                    currentAddress.lat,
-                    currentAddress.lng,
-                    b.lat,
-                    b.lng,
-                  )
-                : 2.5;
-
-            return {
-              id: b.id,
-              name: b.name,
-              address: b.address,
-              phone: b.phone || "",
-              distanceKm: distance,
-            };
-          });
-
-          setBranchHoursMap((prev) => ({ ...prev, ...hoursLookup }));
-          branchesWithDistance.sort((a, b) => a.distanceKm - b.distanceKm);
-          setNearbyBranches(branchesWithDistance);
-
-          let targetBranchId = preferredContextBranchId;
-          if (!targetBranchId && typeof window !== "undefined") {
-            try {
-              const saved = localStorage.getItem("selectedBranch");
-              if (saved) targetBranchId = JSON.parse(saved)?.id;
-            } catch {
-              targetBranchId = undefined;
-            }
+        const branchesWithDistance: BranchNearby[] = branchList.map((b) => {
+          if (b.openingHours) {
+            hoursLookup[b.id] = b.openingHours;
           }
 
-          const matchedBranch = targetBranchId
-            ? branchesWithDistance.find((b) => b.id === targetBranchId)
-            : undefined;
+          const distance =
+            activeCoords && b.lat && b.lng
+              ? calculateHaversineDistance(
+                  activeCoords.lat,
+                  activeCoords.lng,
+                  b.lat,
+                  b.lng,
+                )
+              : 0;
 
-          setSelectedBranchState(matchedBranch || branchesWithDistance[0]);
-        } else {
-          setNearbyBranches([]);
-          setSelectedBranchState(null);
+          return {
+            id: b.id,
+            name: b.name,
+            address: b.address,
+            phone: b.phone || "",
+            distanceKm: distance,
+            lat: b.lat,
+            lng: b.lng,
+          };
+        });
+
+        setBranchHoursMap((prev) => ({ ...prev, ...hoursLookup }));
+        branchesWithDistance.sort(
+          (a, b) => (a.distanceKm ?? 0) - (b.distanceKm ?? 0),
+        );
+        setNearbyBranches(branchesWithDistance);
+
+        let targetBranchId = preferredContextBranchId;
+        if (!targetBranchId && typeof window !== "undefined") {
+          try {
+            const saved = localStorage.getItem("selectedBranch");
+            if (saved) targetBranchId = JSON.parse(saved)?.id;
+          } catch {
+            targetBranchId = undefined;
+          }
         }
-      } catch (error) {
-        console.error("Lỗi khi tải danh sách chi nhánh:", error);
-        showToast.error("Không thể tải danh sách cơ sở giao hàng!");
-      } finally {
-        setLoadingBranch(false);
+
+        const matchedBranch = targetBranchId
+          ? branchesWithDistance.find((b) => b.id === targetBranchId)
+          : undefined;
+
+        setSelectedBranchState(matchedBranch || branchesWithDistance[0]);
+      } else {
+        setNearbyBranches([]);
+        setSelectedBranchState(null);
       }
-    },
-    [preferredContextBranchId],
-  );
+    } catch (error) {
+      console.error("Lỗi khi tải danh sách chi nhánh:", error);
+      showToast.error("Không thể tải danh sách cơ sở giao hàng!");
+    } finally {
+      setLoadingBranch(false);
+    }
+  }, [preferredContextBranchId, resolveActiveCoords]);
 
   useEffect(() => {
-    fetchAndCalculateBranches(selectedAddress);
-  }, [selectedAddress, fetchAndCalculateBranches]);
+    fetchAndCalculateBranches();
+  }, [fetchAndCalculateBranches]);
 
   const branchOpeningHours = useMemo(() => {
     if (!selectedBranch?.id) return null;

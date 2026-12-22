@@ -137,7 +137,10 @@ export default function PersonalInfoForm({
   }, [fetchUserProfile]);
 
   useEffect(() => {
-    if (!isDirty) return;
+    if (!isDirty) {
+      allowNavigationRef.current = false;
+      return;
+    }
 
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       if (allowNavigationRef.current) return;
@@ -236,6 +239,9 @@ export default function PersonalInfoForm({
       const res = await authService.updateMe(payload);
 
       if (res?.data) {
+        // Cho phép reload hoặc chuyển trang ngay sau khi lưu thành công mà không bị cảnh báo beforeunload
+        allowNavigationRef.current = true;
+
         showToast.success("Cập nhật thông tin tài khoản thành công!");
 
         const currentUser = JSON.parse(localStorage.getItem("user") || "{}");
@@ -259,6 +265,7 @@ export default function PersonalInfoForm({
         }
       }
     } catch (error) {
+      allowNavigationRef.current = false;
       console.error("Lỗi cập nhật thông tin cá nhân:", error);
       let message = "Cập nhật thông tin thất bại. Vui lòng thử lại!";
       if (axios.isAxiosError(error)) {
@@ -280,6 +287,7 @@ export default function PersonalInfoForm({
   };
 
   const handleDiscardAndLeave = () => {
+    allowNavigationRef.current = true;
     reset();
     proceedPendingNavigation();
   };

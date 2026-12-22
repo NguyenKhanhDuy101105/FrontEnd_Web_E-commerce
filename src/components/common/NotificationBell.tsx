@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import {
   BellIcon,
   ArrowRightEndOnRectangleIcon,
@@ -16,8 +16,39 @@ import {
 } from "@/src/hooks/useUserNotificationWebSocket";
 import { showToast } from "@/src/utils/toast";
 
+const hasAuthToken = (): boolean => {
+  if (typeof window === "undefined") return false;
+
+  const storageKeys = [
+    "accessToken",
+    "token",
+    "access_token",
+    "authToken",
+    "user",
+    "currentUser",
+  ];
+
+  for (const key of storageKeys) {
+    const val = localStorage.getItem(key) || sessionStorage.getItem(key);
+    if (val && val !== "null" && val !== "undefined") {
+      return true;
+    }
+  }
+
+  if (
+    typeof document !== "undefined" &&
+    /(?:^|;\s*)(accessToken|token|access_token)=([^;]+)/.test(document.cookie)
+  ) {
+    return true;
+  }
+
+  return false;
+};
+
 export default function NotificationBell() {
   const router = useRouter();
+  const pathname = usePathname();
+
   const [isHovered, setIsHovered] = useState<boolean>(false);
   const [hasUnread, setHasUnread] = useState<boolean>(false);
   const [unreadCount, setUnreadCount] = useState<number>(0);
@@ -26,11 +57,7 @@ export default function NotificationBell() {
   const [loading, setLoading] = useState<boolean>(false);
 
   const checkAuthAndFetchUnread = useCallback(async () => {
-    if (typeof window === "undefined") return;
-    const token =
-      localStorage.getItem("accessToken") || localStorage.getItem("token");
-
-    const auth = Boolean(token);
+    const auth = hasAuthToken();
     setIsLoggedIn(auth);
 
     if (auth) {
@@ -47,22 +74,39 @@ export default function NotificationBell() {
     } else {
       setHasUnread(false);
       setUnreadCount(0);
+      setNotifications([]);
     }
   }, []);
 
   useEffect(() => {
     checkAuthAndFetchUnread();
 
+    // Kiểm tra lại sau 1 nhịp ngắn đề phòng token vừa được ghi xuống storage sau khi điều hướng
+    const timer = window.setTimeout(() => {
+      checkAuthAndFetchUnread();
+    }, 300);
+
     const syncBell = () => {
       checkAuthAndFetchUnread();
     };
+
     window.addEventListener("user-notification-received", syncBell);
+    window.addEventListener("notifications-updated", syncBell);
+    window.addEventListener("auth-changed", syncBell);
+    window.addEventListener("login-success", syncBell);
     window.addEventListener("storage", syncBell);
+    window.addEventListener("focus", syncBell);
+
     return () => {
+      window.clearTimeout(timer);
       window.removeEventListener("user-notification-received", syncBell);
+      window.removeEventListener("notifications-updated", syncBell);
+      window.removeEventListener("auth-changed", syncBell);
+      window.removeEventListener("login-success", syncBell);
       window.removeEventListener("storage", syncBell);
+      window.removeEventListener("focus", syncBell);
     };
-  }, [checkAuthAndFetchUnread]);
+  }, [pathname, checkAuthAndFetchUnread]);
 
   const handleRealtimeNotification = useCallback(
     (payload: UserNotificationRealtimeEvent) => {
@@ -130,19 +174,20 @@ export default function NotificationBell() {
 
   const handleMouseEnter = () => {
     setIsHovered(true);
+    const auth = hasAuthToken();
+    setIsLoggedIn(auth);
 
-    const token =
-      localStorage.getItem("accessToken") || localStorage.getItem("token");
-
-    if (token) {
+    if (auth) {
       fetchQuickNotifications();
     }
   };
 
   const handleClickBell = () => {
     setIsHovered(false);
+    const auth = hasAuthToken();
+    setIsLoggedIn(auth);
 
-    if (isLoggedIn) {
+    if (auth) {
       router.push("/account/notifications");
     } else {
       router.push("/auth/login?redirect=/account/notifications");
