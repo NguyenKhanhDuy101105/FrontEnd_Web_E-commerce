@@ -22,6 +22,46 @@ interface UseCheckoutCartParams {
   setSelectedBranchState: (branch: BranchNearby | null) => void;
 }
 
+const checkProductAvailableAtBranch = async (
+  productId: string,
+  branchId: string,
+  desiredQty: number,
+): Promise<boolean> => {
+  try {
+    const res = await axiosClient.get(`/api/products/${productId}`, {
+      params: { branchId },
+    });
+    const prod = res.data?.data || res.data;
+    if (!prod) return false;
+
+    if (Array.isArray(prod.branchInventories)) {
+      const inv = prod.branchInventories.find(
+        (b: { branchId?: string; id?: string }) =>
+          (b.branchId || b.id) === branchId,
+      );
+      if (!inv) return false;
+      const available =
+        inv.availableQuantity ?? inv.stockQuantity ?? inv.quantity ?? inv.stock;
+      return typeof available === "number" ? available >= desiredQty : true;
+    }
+
+    const stock =
+      prod.availableQuantity ??
+      prod.stockQuantity ??
+      prod.branchStock ??
+      prod.stock ??
+      prod.quantity;
+
+    if (typeof stock === "number") {
+      return stock >= desiredQty;
+    }
+
+    return prod.inStock !== false && prod.isAvailable !== false;
+  } catch {
+    return false;
+  }
+};
+
 export function useCheckoutCart({
   isBuyNow,
   selectedBranch,
@@ -43,6 +83,7 @@ export function useCheckoutCart({
   });
 
   const initialCheckoutItemsRef = useRef<CartItem[]>([]);
+  const switchVersionRef = useRef<number>(0);
 
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>(() => {
     if (isBuyNow || typeof window === "undefined") return [];
@@ -65,23 +106,53 @@ export function useCheckoutCart({
   const [loadingCart, setLoadingCart] = useState<boolean>(false);
 
   const activeBranchId = selectedBranch?.id;
+  const activeBranchName = selectedBranch?.name || "chi nhánh đã chọn";
 
   useEffect(() => {
     if (!activeBranchId) return;
+
+    const currentVersion = ++switchVersionRef.current;
 
     const loadCheckoutItems = async () => {
       if (isBuyNow) {
         const storedItem = sessionStorage.getItem("buy_now_item");
         if (storedItem) {
           try {
-            const parsed = JSON.parse(storedItem);
+            const parsed: ExtendedCartItem = JSON.parse(storedItem);
             if (initialCheckoutItemsRef.current.length === 0) {
               initialCheckoutItemsRef.current = [parsed];
             }
-            setCartItems([parsed]);
+
+            const prodId = parsed.productId || parsed.id || "";
+            const prodName =
+              parsed.productName || parsed.name || parsed.title || "Sản phẩm";
+            const desiredQty = parsed.quantity || 1;
+
+            setLoadingCart(true);
+            const hasStock = prodId
+              ? await checkProductAvailableAtBranch(
+                  prodId,
+                  activeBranchId,
+                  desiredQty,
+                )
+              : true;
+
+            if (switchVersionRef.current !== currentVersion) return;
+
+            if (hasStock) {
+              setBranchStockWarning(null);
+              setCartItems([parsed]);
+            } else {
+              setCartItems([]);
+              setBranchStockWarning(
+                `Sản phẩm "${prodName}" hiện đã hết hàng tại ${activeBranchName}. Vui lòng chọn chi nhánh khác!`,
+              );
+            }
+            setLoadingCart(false);
             return;
           } catch (e) {
             console.error("Lỗi parse buy_now_item:", e);
+            setLoadingCart(false);
           }
         }
       }
@@ -91,6 +162,8 @@ export function useCheckoutCart({
         const response = await axiosClient.get("/api/cart", {
           params: { branchId: activeBranchId },
         });
+
+        if (switchVersionRef.current !== currentVersion) return;
 
         const data = response.data?.data || {};
         const items: ExtendedCartItem[] = (data.items || []).filter(
@@ -121,20 +194,33 @@ export function useCheckoutCart({
         }
 
         setCartItems(finalItems);
+        if (finalItems.length > 0) {
+          setBranchStockWarning(null);
+        }
       } catch (error) {
+        if (switchVersionRef.current !== currentVersion) return;
         console.error("Lỗi khi tải giỏ hàng theo chi nhánh:", error);
         showToast.error("Không thể lấy thông tin giỏ hàng cho chi nhánh này!");
       } finally {
-        setLoadingCart(false);
+        if (switchVersionRef.current === currentVersion) {
+          setLoadingCart(false);
+        }
       }
     };
 
     loadCheckoutItems();
-  }, [activeBranchId, selectedItemIds, migratedProductIds, isBuyNow]);
+  }, [
+    activeBranchId,
+    activeBranchName,
+    selectedItemIds,
+    migratedProductIds,
+    isBuyNow,
+  ]);
 
   const handleSelectBranch = useCallback(
     async (newBranch: BranchNearby | null) => {
       if (!newBranch) {
+        setBranchStockWarning(null);
         setSelectedBranchState(null);
         return;
       }
@@ -155,45 +241,21 @@ export function useCheckoutCart({
         phone: newBranch.phone,
       } as Parameters<typeof setContextBranch>[0]);
 
-      if (sourceItems.length === 0) return;
-
       if (isBuyNow) {
-        const buyNowItem = sourceItems[0] as ExtendedCartItem;
-        const prodId = buyNowItem.productId || buyNowItem.id || "";
-        const prodName =
-          buyNowItem.productName ||
-          buyNowItem.name ||
-          buyNowItem.title ||
-          "Sản phẩm";
-        const qty = buyNowItem.quantity || 1;
-
-        setLoadingCart(true);
-        try {
-          await cartService.updateItemQuantity({
-            branchId: newBranch.id,
-            productId: prodId,
-            quantity: qty,
-          });
-          setCartItems(sourceItems);
-          showToast.success(
-            `Đã chuyển đơn hàng sang giao từ ${newBranch.name}`,
-          );
-        } catch {
-          const msg = `Sản phẩm "${prodName}" hiện đã hết hàng tại ${newBranch.name}. Vui lòng chọn chi nhánh khác!`;
-          setCartItems([]);
-          setBranchStockWarning(msg);
-          showToast.error(msg);
-        } finally {
-          setLoadingCart(false);
-        }
         return;
       }
 
+      if (sourceItems.length === 0) return;
+
+      const currentVersion = ++switchVersionRef.current;
       setLoadingCart(true);
+
       try {
         const existingRes = await axiosClient.get("/api/cart", {
           params: { branchId: newBranch.id },
         });
+        if (switchVersionRef.current !== currentVersion) return;
+
         const existingItems: ExtendedCartItem[] =
           existingRes.data?.data?.items || [];
 
@@ -236,6 +298,8 @@ export function useCheckoutCart({
         const verifyRes = await axiosClient.get("/api/cart", {
           params: { branchId: newBranch.id },
         });
+        if (switchVersionRef.current !== currentVersion) return;
+
         const verifiedItems: ExtendedCartItem[] = (
           verifyRes.data?.data?.items || []
         ).filter((item: ExtendedCartItem) => {
@@ -287,12 +351,15 @@ export function useCheckoutCart({
           showToast.success(`Đã chuyển sang giao từ ${newBranch.name}`);
         }
       } catch (error) {
+        if (switchVersionRef.current !== currentVersion) return;
         console.error("Lỗi chuyển sản phẩm sang chi nhánh mới:", error);
         showToast.error(
           "Không thể đồng bộ giỏ hàng sang chi nhánh mới. Vui lòng thử lại!",
         );
       } finally {
-        setLoadingCart(false);
+        if (switchVersionRef.current === currentVersion) {
+          setLoadingCart(false);
+        }
       }
     },
     [

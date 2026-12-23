@@ -47,6 +47,13 @@ type RefundFilterTab = "ALL" | "PENDING" | "COMPLETED";
 const MAX_SEARCH_LENGTH = 150;
 const AUTO_REJECT_REASON = "Bạn đã quá lượt hoàn hàng";
 
+const getCurrentMonthString = (): string => {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  return `${year}-${month}`;
+};
+
 const sanitizeSearchInput = (raw: string): string =>
   raw
     .replace(/[\u0000-\u001F\u007F]/g, "")
@@ -56,42 +63,45 @@ const sanitizeSearchInput = (raw: string): string =>
 export default function AdminRefundManagementPage() {
   const [section, setSection] = useState<ManagementSection>("CANCEL_REFUNDS");
 
-  // State cho Hoàn tiền đơn hủy
   const [refunds, setRefunds] = useState<AdminRefundItem[]>([]);
   const [loadingRefunds, setLoadingRefunds] = useState<boolean>(true);
   const [refundPage, setRefundPage] = useState<number>(0);
   const [refundTotalPages, setRefundTotalPages] = useState<number>(0);
   const [refundTotalElements, setRefundTotalElements] = useState<number>(0);
+  const [refundReloadKey, setRefundReloadKey] = useState<number>(0);
 
-  // State cho Yêu cầu hoàn hàng / trả hàng
   const [orderReturns, setOrderReturns] = useState<AdminReturnRequest[]>([]);
   const [loadingReturns, setLoadingReturns] = useState<boolean>(true);
   const [returnPage, setReturnPage] = useState<number>(0);
   const [returnTotalPages, setReturnTotalPages] = useState<number>(0);
   const [returnTotalElements, setReturnTotalElements] = useState<number>(0);
   const [returnStatusFilter, setReturnStatusFilter] = useState<string>("");
+  const [returnReloadKey, setReturnReloadKey] = useState<number>(0);
 
-  // State cho Giám sát khách hủy đơn bất thường
+  const currentMonthDefault = useMemo(() => getCurrentMonthString(), []);
   const [flaggedCustomers, setFlaggedCustomers] = useState<FlaggedCustomer[]>(
     [],
   );
   const [loadingMonitor, setLoadingMonitor] = useState<boolean>(true);
-  const [monitorMonth, setMonitorMonth] = useState<string>("");
-  const [activeMonitorMonth, setActiveMonitorMonth] = useState<string>("");
+  const [monitorMonth, setMonitorMonth] = useState<string>(() =>
+    getCurrentMonthString(),
+  );
+  const [activeMonitorMonth, setActiveMonitorMonth] = useState<string>(() =>
+    getCurrentMonthString(),
+  );
   const [warningThreshold, setWarningThreshold] = useState<number>(3);
   const [monitorPage, setMonitorPage] = useState<number>(0);
   const [monitorTotalPages, setMonitorTotalPages] = useState<number>(0);
   const [monitorTotalElements, setMonitorTotalElements] = useState<number>(0);
+  const [monitorReloadKey, setMonitorReloadKey] = useState<number>(0);
   const [selectedFlaggedCustomer, setSelectedFlaggedCustomer] =
     useState<FlaggedCustomer | null>(null);
 
-  // Lưu vết các returnId đã tự động từ chối để tránh gọi lặp vô hạn
   const autoRejectedIdsRef = useRef<Set<string>>(new Set());
 
   const [keyword, setKeyword] = useState<string>("");
   const [activeTab, setActiveTab] = useState<RefundFilterTab>("ALL");
 
-  // Modals Hoàn tiền đơn hủy
   const [detailRefund, setDetailRefund] = useState<AdminRefundItem | null>(
     null,
   );
@@ -99,7 +109,6 @@ export default function AdminRefundManagementPage() {
     null,
   );
 
-  // Modals Yêu cầu trả hàng
   const [detailReturn, setDetailReturn] = useState<AdminReturnRequest | null>(
     null,
   );
@@ -115,101 +124,132 @@ export default function AdminRefundManagementPage() {
 
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
-  const fetchRefunds = useCallback(async () => {
+  const triggerReloadRefunds = useCallback(() => {
     setLoadingRefunds(true);
-    try {
-      const res = await adminRefundService.getRefunds({
+    setRefundReloadKey((prev) => prev + 1);
+  }, []);
+
+  const triggerReloadReturns = useCallback(() => {
+    setLoadingReturns(true);
+    setReturnReloadKey((prev) => prev + 1);
+  }, []);
+
+  const triggerReloadMonitor = useCallback(() => {
+    setLoadingMonitor(true);
+    setMonitorReloadKey((prev) => prev + 1);
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    adminRefundService
+      .getRefunds({
         page: refundPage,
         size: 20,
+      })
+      .then((res) => {
+        if (!isMounted) return;
+        if (res.status === "success" && res.data) {
+          setRefunds(res.data.content || []);
+          setRefundTotalPages(res.data.totalPages || 0);
+          setRefundTotalElements(res.data.totalElements || 0);
+        } else {
+          setRefunds([]);
+          setRefundTotalPages(0);
+          setRefundTotalElements(0);
+        }
+      })
+      .catch((error) => {
+        if (!isMounted) return;
+        console.error("Lỗi khi tải danh sách hoàn tiền:", error);
+        showToast.error("Không thể tải danh sách yêu cầu hoàn tiền!");
+        setRefunds([]);
+      })
+      .finally(() => {
+        if (isMounted) setLoadingRefunds(false);
       });
 
-      if (res.status === "success" && res.data) {
-        setRefunds(res.data.content || []);
-        setRefundTotalPages(res.data.totalPages || 0);
-        setRefundTotalElements(res.data.totalElements || 0);
-      } else {
-        setRefunds([]);
-        setRefundTotalPages(0);
-        setRefundTotalElements(0);
-      }
-    } catch (error) {
-      console.error("Lỗi khi tải danh sách hoàn tiền:", error);
-      showToast.error("Không thể tải danh sách yêu cầu hoàn tiền!");
-      setRefunds([]);
-    } finally {
-      setLoadingRefunds(false);
-    }
-  }, [refundPage]);
+    return () => {
+      isMounted = false;
+    };
+  }, [refundPage, refundReloadKey]);
 
-  const fetchOrderReturns = useCallback(async () => {
-    setLoadingReturns(true);
-    try {
-      const res = await adminReturnService.getReturns({
+  useEffect(() => {
+    let isMounted = true;
+
+    adminReturnService
+      .getReturns({
         status: (returnStatusFilter as ReturnStatus) || undefined,
         page: returnPage,
         size: 20,
+      })
+      .then((res) => {
+        if (!isMounted) return;
+        if (res.status === "success" && res.data) {
+          setOrderReturns(res.data.content || []);
+          setReturnTotalPages(res.data.totalPages || 0);
+          setReturnTotalElements(res.data.totalElements || 0);
+        } else {
+          setOrderReturns([]);
+          setReturnTotalPages(0);
+          setReturnTotalElements(0);
+        }
+      })
+      .catch((error) => {
+        if (!isMounted) return;
+        console.error("Lỗi khi tải danh sách yêu cầu trả hàng:", error);
+        showToast.error("Không thể tải danh sách yêu cầu trả hàng!");
+        setOrderReturns([]);
+      })
+      .finally(() => {
+        if (isMounted) setLoadingReturns(false);
       });
 
-      if (res.status === "success" && res.data) {
-        setOrderReturns(res.data.content || []);
-        setReturnTotalPages(res.data.totalPages || 0);
-        setReturnTotalElements(res.data.totalElements || 0);
-      } else {
-        setOrderReturns([]);
-        setReturnTotalPages(0);
-        setReturnTotalElements(0);
-      }
-    } catch (error) {
-      console.error("Lỗi khi tải danh sách yêu cầu trả hàng:", error);
-      showToast.error("Không thể tải danh sách yêu cầu trả hàng!");
-      setOrderReturns([]);
-    } finally {
-      setLoadingReturns(false);
-    }
-  }, [returnPage, returnStatusFilter]);
+    return () => {
+      isMounted = false;
+    };
+  }, [returnPage, returnStatusFilter, returnReloadKey]);
 
-  const fetchCancellationMonitor = useCallback(async () => {
-    setLoadingMonitor(true);
-    try {
-      const res = await adminCancellationMonitorService.getCancellationMonitor({
+  useEffect(() => {
+    let isMounted = true;
+
+    adminCancellationMonitorService
+      .getCancellationMonitor({
         month: monitorMonth || undefined,
         page: monitorPage,
         size: 20,
+      })
+      .then((res) => {
+        if (!isMounted) return;
+        if (res.status === "success" && res.data) {
+          setActiveMonitorMonth(res.data.month || monitorMonth);
+          setWarningThreshold(res.data.warningThreshold ?? 3);
+          setFlaggedCustomers(res.data.flaggedCustomers?.content || []);
+          setMonitorTotalPages(res.data.flaggedCustomers?.totalPages || 0);
+          setMonitorTotalElements(
+            res.data.flaggedCustomers?.totalElements || 0,
+          );
+        } else {
+          setFlaggedCustomers([]);
+          setMonitorTotalPages(0);
+          setMonitorTotalElements(0);
+        }
+      })
+      .catch((error) => {
+        if (!isMounted) return;
+        console.error("Lỗi khi tải dữ liệu giám sát hủy đơn:", error);
+        showToast.error("Không thể tải danh sách cảnh báo hủy đơn!");
+        setFlaggedCustomers([]);
+      })
+      .finally(() => {
+        if (isMounted) setLoadingMonitor(false);
       });
 
-      if (res.status === "success" && res.data) {
-        setActiveMonitorMonth(res.data.month || monitorMonth);
-        setWarningThreshold(res.data.warningThreshold ?? 3);
-        setFlaggedCustomers(res.data.flaggedCustomers?.content || []);
-        setMonitorTotalPages(res.data.flaggedCustomers?.totalPages || 0);
-        setMonitorTotalElements(res.data.flaggedCustomers?.totalElements || 0);
-      } else {
-        setFlaggedCustomers([]);
-        setMonitorTotalPages(0);
-        setMonitorTotalElements(0);
-      }
-    } catch (error) {
-      console.error("Lỗi khi tải dữ liệu giám sát hủy đơn:", error);
-      showToast.error("Không thể tải danh sách cảnh báo hủy đơn!");
-      setFlaggedCustomers([]);
-    } finally {
-      setLoadingMonitor(false);
-    }
-  }, [monitorMonth, monitorPage]);
+    return () => {
+      isMounted = false;
+    };
+  }, [monitorMonth, monitorPage, monitorReloadKey]);
 
-  useEffect(() => {
-    fetchRefunds();
-  }, [fetchRefunds]);
-
-  useEffect(() => {
-    fetchOrderReturns();
-  }, [fetchOrderReturns]);
-
-  useEffect(() => {
-    fetchCancellationMonitor();
-  }, [fetchCancellationMonitor]);
-
-  // Tự động kích hoạt API từ chối hoàn hàng nếu khách hàng thuộc danh sách bị gắn cờ hủy quá nhiều lần
   useEffect(() => {
     if (
       loadingReturns ||
@@ -292,7 +332,7 @@ export default function AdminRefundManagementPage() {
         showToast.warning(
           `Đã tự động từ chối ${rejectedCount} yêu cầu hoàn hàng do khách vượt ngưỡng hủy đơn ("${AUTO_REJECT_REASON}")`,
         );
-        fetchOrderReturns();
+        triggerReloadReturns();
       }
     };
 
@@ -303,13 +343,13 @@ export default function AdminRefundManagementPage() {
     warningThreshold,
     loadingReturns,
     loadingMonitor,
-    fetchOrderReturns,
+    triggerReloadReturns,
   ]);
 
   const handleRefreshAll = () => {
-    fetchRefunds();
-    fetchOrderReturns();
-    fetchCancellationMonitor();
+    triggerReloadRefunds();
+    triggerReloadReturns();
+    triggerReloadMonitor();
   };
 
   const filteredRefunds = useMemo(() => {
@@ -439,7 +479,6 @@ export default function AdminRefundManagementPage() {
     return fallback;
   };
 
-  // Handler Hoàn tiền đơn hủy
   const handleConfirmCompleteRefund = async (
     orderId: string,
     refundReference: string,
@@ -453,7 +492,7 @@ export default function AdminRefundManagementPage() {
       if (res.status === "success") {
         showToast.success("Xác nhận hoàn tiền thành công!");
         setSelectedRefund(null);
-        fetchRefunds();
+        triggerReloadRefunds();
       } else {
         showToast.error(res.message || "Xác nhận hoàn tiền thất bại!");
       }
@@ -469,7 +508,6 @@ export default function AdminRefundManagementPage() {
     }
   };
 
-  // Handlers Yêu cầu trả hàng
   const handleConfirmReviewReturn = async (returnId: string, note: string) => {
     if (!reviewModalState) return;
     setIsSubmitting(true);
@@ -486,7 +524,7 @@ export default function AdminRefundManagementPage() {
             : "Đã từ chối yêu cầu trả hàng!",
         );
         setReviewModalState(null);
-        fetchOrderReturns();
+        triggerReloadReturns();
       } else {
         showToast.error(res.message || "Thao tác thất bại!");
       }
@@ -509,7 +547,7 @@ export default function AdminRefundManagementPage() {
       if (res.status === "success") {
         showToast.success("Đã xác nhận nhận hàng hoàn và cập nhật kho!");
         setReceiveTarget(null);
-        fetchOrderReturns();
+        triggerReloadReturns();
       } else {
         showToast.error(res.message || "Xác nhận nhận hàng thất bại!");
       }
@@ -534,7 +572,7 @@ export default function AdminRefundManagementPage() {
       if (res.status === "success") {
         showToast.success("Xác nhận hoàn tiền đơn trả hàng thành công!");
         setRefundReturnTarget(null);
-        fetchOrderReturns();
+        triggerReloadReturns();
       } else {
         showToast.error(res.message || "Xác nhận hoàn tiền thất bại!");
       }
@@ -555,18 +593,34 @@ export default function AdminRefundManagementPage() {
         : loadingMonitor;
 
   return (
-    <div className="p-6 bg-slate-50 min-h-screen text-slate-800 space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-lg border border-slate-200/80 shadow-xs">
-        <h1 className="text-xl font-black text-slate-800 tracking-tight">
-          Quản lý Hoàn tiền & Đơn hoàn hàng
-        </h1>
+    <div className="p-4 sm:p-6 bg-slate-50 min-h-screen text-slate-800 space-y-4 sm:space-y-5">
+      <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200/80 shadow-xs space-y-3.5 2xl:space-y-0 2xl:flex 2xl:items-center 2xl:justify-between 2xl:gap-4">
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="text-lg sm:text-xl font-black text-slate-800 tracking-tight leading-snug">
+            Quản lý Hoàn tiền &amp; Đơn hoàn hàng
+          </h1>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg flex-wrap">
+          <button
+            type="button"
+            onClick={handleRefreshAll}
+            disabled={isLoadingCurrent}
+            className="2xl:hidden inline-flex items-center justify-center gap-1.5 px-3 py-2 border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 font-bold text-xs rounded-lg transition cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            <ArrowPathIcon
+              className={`w-4 h-4 text-slate-500 ${
+                isLoadingCurrent ? "animate-spin" : ""
+              }`}
+            />
+            <span>Làm mới</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 lg:inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg w-full lg:w-auto">
             <button
               type="button"
               onClick={() => setSection("CANCEL_REFUNDS")}
-              className={`px-3 py-1.5 text-xs font-bold rounded-md transition cursor-pointer ${
+              className={`px-3 py-2 sm:py-1.5 text-xs font-bold rounded-md transition cursor-pointer text-center whitespace-nowrap ${
                 section === "CANCEL_REFUNDS"
                   ? "bg-white text-emerald-700 shadow-xs"
                   : "text-slate-600 hover:text-slate-900"
@@ -577,7 +631,7 @@ export default function AdminRefundManagementPage() {
             <button
               type="button"
               onClick={() => setSection("ORDER_RETURNS")}
-              className={`px-3 py-1.5 text-xs font-bold rounded-md transition cursor-pointer ${
+              className={`px-3 py-2 sm:py-1.5 text-xs font-bold rounded-md transition cursor-pointer text-center whitespace-nowrap ${
                 section === "ORDER_RETURNS"
                   ? "bg-white text-emerald-700 shadow-xs"
                   : "text-slate-600 hover:text-slate-900"
@@ -588,7 +642,7 @@ export default function AdminRefundManagementPage() {
             <button
               type="button"
               onClick={() => setSection("CANCELLATION_MONITOR")}
-              className={`px-3 py-1.5 text-xs font-bold rounded-md transition cursor-pointer inline-flex items-center gap-1.5 ${
+              className={`px-3 py-2 sm:py-1.5 text-xs font-bold rounded-md transition cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
                 section === "CANCELLATION_MONITOR"
                   ? "bg-white text-rose-700 shadow-xs"
                   : "text-slate-600 hover:text-slate-900"
@@ -611,38 +665,42 @@ export default function AdminRefundManagementPage() {
             type="button"
             onClick={handleRefreshAll}
             disabled={isLoadingCurrent}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 font-bold text-xs rounded-lg transition cursor-pointer"
+            className="hidden 2xl:inline-flex items-center justify-center gap-1.5 px-3.5 py-2 border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 font-bold text-xs rounded-lg transition cursor-pointer shrink-0 whitespace-nowrap"
           >
             <ArrowPathIcon
               className={`w-4 h-4 text-slate-500 ${
                 isLoadingCurrent ? "animate-spin" : ""
               }`}
             />
-            Làm mới
+            <span>Làm mới</span>
           </button>
         </div>
       </div>
 
       {section !== "CANCELLATION_MONITOR" ? (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="bg-white p-4 rounded-lg border border-slate-200/80 shadow-xs flex items-center justify-between">
-            <div>
-              <p className="text-xs text-slate-500 font-medium">Tổng yêu cầu</p>
-              <p className="text-xl font-black text-slate-800 mt-1">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+          <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-xs flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs text-slate-500 font-medium truncate">
+                Tổng yêu cầu
+              </p>
+              <p className="text-xl font-black text-slate-800 mt-1 tabular-nums">
                 {section === "CANCEL_REFUNDS"
                   ? refundTotalElements
                   : returnTotalElements}
               </p>
             </div>
-            <span className="text-[11px] font-bold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-md">
+            <span className="text-[11px] font-bold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-md shrink-0 whitespace-nowrap">
               {section === "CANCEL_REFUNDS" ? "Đơn hàng" : "Phiếu trả"}
             </span>
           </div>
 
-          <div className="bg-white p-4 rounded-lg border border-slate-200/80 shadow-xs flex items-center justify-between">
-            <div>
-              <p className="text-xs text-slate-500 font-medium">Chờ xử lý</p>
-              <div className="flex items-baseline gap-2 mt-1">
+          <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-xs flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs text-slate-500 font-medium truncate">
+                Chờ xử lý
+              </p>
+              <div className="flex items-baseline gap-1.5 mt-1 flex-wrap tabular-nums">
                 <span className="text-xl font-black text-slate-800">
                   {summaryStats.pendingCount}
                 </span>
@@ -651,71 +709,73 @@ export default function AdminRefundManagementPage() {
                 </span>
               </div>
             </div>
-            <span className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200/70 px-2.5 py-1 rounded-md">
+            <span className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200/70 px-2.5 py-1 rounded-md shrink-0 whitespace-nowrap">
               Chờ xử lý
             </span>
           </div>
 
-          <div className="bg-white p-4 rounded-lg border border-slate-200/80 shadow-xs flex items-center justify-between">
-            <div>
-              <p className="text-xs text-slate-500 font-medium">Đã hoàn tiền</p>
-              <p className="text-xl font-black text-slate-800 mt-1">
+          <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-xs flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs text-slate-500 font-medium truncate">
+                Đã hoàn tiền
+              </p>
+              <p className="text-xl font-black text-slate-800 mt-1 tabular-nums">
                 {summaryStats.completedCount}
               </p>
             </div>
-            <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2.5 py-1 rounded-md">
+            <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2.5 py-1 rounded-md shrink-0 whitespace-nowrap">
               Hoàn tất
             </span>
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="bg-white p-4 rounded-lg border border-slate-200/80 shadow-xs flex items-center justify-between">
-            <div>
-              <p className="text-xs text-slate-500 font-medium">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+          <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-xs flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs text-slate-500 font-medium truncate">
                 Khách hàng bị gắn cờ
               </p>
-              <p className="text-xl font-black text-rose-600 mt-1">
+              <p className="text-xl font-black text-rose-600 mt-1 tabular-nums">
                 {monitorTotalElements}
               </p>
             </div>
-            <span className="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200/70 px-2.5 py-1 rounded-md">
+            <span className="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200/70 px-2.5 py-1 rounded-md shrink-0 whitespace-nowrap">
               ≥ {warningThreshold} lượt/tháng
             </span>
           </div>
 
-          <div className="bg-white p-4 rounded-lg border border-slate-200/80 shadow-xs flex items-center justify-between">
-            <div>
-              <p className="text-xs text-slate-500 font-medium">
+          <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-xs flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs text-slate-500 font-medium truncate">
                 Tổng lượt tự hủy (trang hiện tại)
               </p>
-              <p className="text-xl font-black text-slate-800 mt-1">
+              <p className="text-xl font-black text-slate-800 mt-1 tabular-nums">
                 {summaryStats.pendingCount}
               </p>
             </div>
-            <span className="text-[11px] font-bold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-md">
-              Tháng {activeMonitorMonth || "hiện tại"}
+            <span className="text-[11px] font-bold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-md shrink-0 whitespace-nowrap">
+              Tháng {activeMonitorMonth || currentMonthDefault}
             </span>
           </div>
 
-          <div className="bg-white p-4 rounded-lg border border-slate-200/80 shadow-xs flex items-center justify-between">
-            <div>
-              <p className="text-xs text-slate-500 font-medium">
+          <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-xs flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs text-slate-500 font-medium truncate">
                 Đơn COD bị hủy
               </p>
-              <p className="text-xl font-black text-amber-700 mt-1">
+              <p className="text-xl font-black text-amber-700 mt-1 tabular-nums">
                 {summaryStats.completedCount}
               </p>
             </div>
-            <span className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200/70 px-2.5 py-1 rounded-md">
+            <span className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200/70 px-2.5 py-1 rounded-md shrink-0 whitespace-nowrap">
               Thanh toán COD
             </span>
           </div>
         </div>
       )}
 
-      <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative flex-1">
+      <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200/80 shadow-xs flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div className="relative flex-1 min-w-0">
           <MagnifyingGlassIcon className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -751,7 +811,7 @@ export default function AdminRefundManagementPage() {
         </div>
 
         {section === "CANCEL_REFUNDS" ? (
-          <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-lg shrink-0">
+          <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg shrink-0">
             {(
               [
                 { key: "ALL", label: "Tất cả" },
@@ -763,7 +823,7 @@ export default function AdminRefundManagementPage() {
                 key={tab.key}
                 type="button"
                 onClick={() => setActiveTab(tab.key)}
-                className={`px-3 py-1.5 text-xs font-bold rounded-md transition cursor-pointer ${
+                className={`px-3 py-1.5 text-xs font-bold rounded-md transition cursor-pointer text-center whitespace-nowrap ${
                   activeTab === tab.key
                     ? "bg-emerald-700 text-white shadow-xs"
                     : "text-slate-600 hover:text-slate-900"
@@ -774,7 +834,7 @@ export default function AdminRefundManagementPage() {
             ))}
           </div>
         ) : section === "ORDER_RETURNS" ? (
-          <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-lg shrink-0 flex-wrap">
+          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg overflow-x-auto max-w-full shrink-0">
             {[
               { value: "", label: "Tất cả" },
               { value: "REQUESTED", label: "Chờ duyệt" },
@@ -790,7 +850,7 @@ export default function AdminRefundManagementPage() {
                   setReturnStatusFilter(st.value);
                   setReturnPage(0);
                 }}
-                className={`px-2.5 py-1.5 text-xs font-bold rounded-md transition cursor-pointer ${
+                className={`px-2.5 py-1.5 text-xs font-bold rounded-md transition cursor-pointer whitespace-nowrap shrink-0 ${
                   returnStatusFilter === st.value
                     ? "bg-emerald-700 text-white shadow-xs"
                     : "text-slate-600 hover:text-slate-900"
@@ -801,27 +861,29 @@ export default function AdminRefundManagementPage() {
             ))}
           </div>
         ) : (
-          <div className="flex items-center gap-2 shrink-0">
-            <label className="text-xs font-semibold text-slate-600">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <label className="text-xs font-semibold text-slate-600 whitespace-nowrap">
               Tháng theo dõi:
             </label>
             <input
               type="month"
               value={monitorMonth}
               onChange={(e) => {
-                setMonitorMonth(e.target.value);
+                setLoadingMonitor(true);
+                setMonitorMonth(e.target.value || currentMonthDefault);
                 setMonitorPage(0);
               }}
-              className="px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-emerald-600 cursor-pointer"
+              className="px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-emerald-600 cursor-pointer flex-1 sm:flex-none"
             />
-            {monitorMonth && (
+            {monitorMonth !== currentMonthDefault && (
               <button
                 type="button"
                 onClick={() => {
-                  setMonitorMonth("");
+                  setLoadingMonitor(true);
+                  setMonitorMonth(currentMonthDefault);
                   setMonitorPage(0);
                 }}
-                className="px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition cursor-pointer"
+                className="px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition cursor-pointer whitespace-nowrap"
               >
                 Tháng hiện tại
               </button>
@@ -857,36 +919,44 @@ export default function AdminRefundManagementPage() {
       )}
 
       {section === "CANCEL_REFUNDS" && refundTotalPages > 1 && (
-        <div className="flex justify-end pt-2">
+        <div className="flex justify-center sm:justify-end pt-2">
           <Pagination
             currentPage={refundPage}
             totalPages={refundTotalPages}
-            onPageChange={(newPage) => setRefundPage(newPage)}
+            onPageChange={(newPage) => {
+              setLoadingRefunds(true);
+              setRefundPage(newPage);
+            }}
           />
         </div>
       )}
 
       {section === "ORDER_RETURNS" && returnTotalPages > 1 && (
-        <div className="flex justify-end pt-2">
+        <div className="flex justify-center sm:justify-end pt-2">
           <Pagination
             currentPage={returnPage}
             totalPages={returnTotalPages}
-            onPageChange={(newPage) => setReturnPage(newPage)}
+            onPageChange={(newPage) => {
+              setLoadingReturns(true);
+              setReturnPage(newPage);
+            }}
           />
         </div>
       )}
 
       {section === "CANCELLATION_MONITOR" && monitorTotalPages > 1 && (
-        <div className="flex justify-end pt-2">
+        <div className="flex justify-center sm:justify-end pt-2">
           <Pagination
             currentPage={monitorPage}
             totalPages={monitorTotalPages}
-            onPageChange={(newPage) => setMonitorPage(newPage)}
+            onPageChange={(newPage) => {
+              setLoadingMonitor(true);
+              setMonitorPage(newPage);
+            }}
           />
         </div>
       )}
 
-      {/* Modals Hoàn tiền đơn hủy */}
       <RefundDetailModal
         isOpen={Boolean(detailRefund)}
         refundItem={detailRefund}
@@ -902,7 +972,6 @@ export default function AdminRefundManagementPage() {
         onConfirm={handleConfirmCompleteRefund}
       />
 
-      {/* Modals Yêu cầu hoàn hàng */}
       <OrderReturnDetailModal
         isOpen={Boolean(detailReturn)}
         returnId={detailReturn?.id || null}
@@ -942,7 +1011,7 @@ export default function AdminRefundManagementPage() {
       <CancellationHistoryModal
         isOpen={Boolean(selectedFlaggedCustomer)}
         customer={selectedFlaggedCustomer}
-        monthLabel={activeMonitorMonth || monitorMonth || "hiện tại"}
+        monthLabel={activeMonitorMonth || monitorMonth || currentMonthDefault}
         onClose={() => setSelectedFlaggedCustomer(null)}
       />
     </div>

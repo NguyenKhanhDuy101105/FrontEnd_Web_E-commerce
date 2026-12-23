@@ -148,9 +148,6 @@ export default function AdminVouchersPage() {
             <TicketIcon className="w-6 h-6 text-emerald-600" />
             Quản lý Voucher
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Tạo mã giảm giá, cấu hình khuyến mãi và quản lý giới hạn sử dụng.
-          </p>
         </div>
 
         <div className="flex items-center gap-2.5">

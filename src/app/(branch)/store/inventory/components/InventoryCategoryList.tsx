@@ -6,7 +6,6 @@ import {
   ChevronRightIcon,
   TagIcon,
   PencilSquareIcon,
-  PlusCircleIcon,
   CalendarDaysIcon,
 } from "@heroicons/react/24/outline";
 import {
@@ -17,14 +16,12 @@ import {
 interface InventoryCategoryListProps {
   categories: InventoryCategoryGroup[];
   onReduceStock: (product: InventoryProduct) => void;
-  onAddLot: (product: InventoryProduct) => void;
   onViewManageLots: (product: InventoryProduct) => void;
 }
 
 export default function InventoryCategoryList({
   categories,
   onReduceStock,
-  onAddLot,
   onViewManageLots,
 }: InventoryCategoryListProps) {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>("");
@@ -216,16 +213,6 @@ export default function InventoryCategoryList({
                                 </td>
                                 <td className="py-3 px-4 text-center whitespace-nowrap">
                                   <div className="flex items-center justify-center gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() => onAddLot(prod)}
-                                      className="p-1.5 text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1 text-[11px] font-semibold shrink-0"
-                                      title="Nhập thêm lô hàng mới & Hạn sử dụng"
-                                    >
-                                      <PlusCircleIcon className="w-4 h-4 text-[#0d5c3a]" />
-                                      <span>Nhập lô</span>
-                                    </button>
-
                                     <button
                                       type="button"
                                       onClick={() => onViewManageLots(prod)}

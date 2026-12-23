@@ -9,6 +9,10 @@ import adminDashboardService, {
   TopProductsPageData,
 } from "@/src/services/admin/adminDashboardService";
 import { showToast } from "@/src/utils/toast";
+import {
+  exportDashboardToExcel,
+  exportDashboardToPdf,
+} from "@/src/utils/exportDashboardReport";
 import DashboardHeader, {
   DashboardPeriodKey,
 } from "./components/DashboardHeader";
@@ -30,6 +34,13 @@ const formatISODate = (date: Date) => {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+};
+
+const PERIOD_LABELS: Record<DashboardPeriodKey, string> = {
+  TODAY: "Hôm nay",
+  "7_DAYS": "7 ngày gần nhất",
+  MONTH: "Theo tháng",
+  QUARTER: "Theo quý",
 };
 
 export default function AdminDashboardPage() {
@@ -174,35 +185,36 @@ export default function AdminDashboardPage() {
     if (exportingFormat) return;
     setExportingFormat(format);
     try {
-      const apiPeriod =
-        periodKey === "TODAY"
-          ? "DAY"
-          : periodKey === "7_DAYS"
-            ? "WEEK"
-            : "MONTH";
+      const activeBranchName = selectedBranchId
+        ? topBranches?.items?.find((b) => b.branchId === selectedBranchId)
+            ?.branchName || "Chi nhánh đã chọn"
+        : "Tất cả chi nhánh";
 
-      const blob = await adminDashboardService.exportReport({
-        format,
-        reportType: "SUMMARY",
-        period: apiPeriod,
-        month: selectedMonth || undefined,
-        branchId: selectedBranchId || undefined,
-      });
+      const payload = {
+        periodLabel: PERIOD_LABELS[periodKey],
+        selectedMonth,
+        branchName: activeBranchName,
+        stats,
+        revenueChart,
+        categoryRevenue,
+        topBranches,
+        topProducts: topProductsPage,
+      };
 
-      const ext = format.toLowerCase();
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `urbanmart-report-${selectedMonth || "latest"}.${ext}`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
-
-      showToast.success(`Xuất báo cáo ${format} thành công!`);
+      if (format === "XLSX") {
+        await exportDashboardToExcel(payload);
+        showToast.success("Xuất báo cáo Excel thành công!");
+      } else {
+        await exportDashboardToPdf(payload);
+        showToast.success("Xuất báo cáo PDF thành công!");
+      }
     } catch (error) {
       console.error(error);
-      showToast.error(`Xuất báo cáo ${format} thất bại!`);
+      showToast.error(
+        error instanceof Error
+          ? error.message
+          : `Xuất báo cáo ${format} thất bại!`,
+      );
     } finally {
       setExportingFormat(null);
     }

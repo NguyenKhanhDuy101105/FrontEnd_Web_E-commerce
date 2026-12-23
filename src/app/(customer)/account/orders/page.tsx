@@ -229,13 +229,14 @@ export default function OrderManagementPage() {
       filtered = allOrders.filter((o) => o.status === "PROCESSING");
     } else if (activeGroup === "WAITING") {
       filtered = allOrders.filter(
-        (o) =>
-          o.status === "SHIPPING" ||
-          o.status === "READY_FOR_PICKUP" ||
-          o.status === "DELIVERED_PENDING_CONFIRMATION",
+        (o) => o.status === "SHIPPING" || o.status === "READY_FOR_PICKUP",
       );
     } else if (activeGroup === "COMPLETED") {
-      filtered = allOrders.filter((o) => o.status === "COMPLETED");
+      filtered = allOrders.filter(
+        (o) =>
+          o.status === "COMPLETED" ||
+          o.status === "DELIVERED_PENDING_CONFIRMATION",
+      );
     } else if (activeGroup === "CANCELLED") {
       filtered = allOrders.filter((o) => o.status === "CANCELLED");
     } else if (activeGroup === "RETURNED") {
@@ -251,6 +252,14 @@ export default function OrderManagementPage() {
     const list = [...filtered];
 
     list.sort((a, b) => {
+      if (activeGroup === "COMPLETED") {
+        const aPendingConfirm = a.status === "DELIVERED_PENDING_CONFIRMATION";
+        const bPendingConfirm = b.status === "DELIVERED_PENDING_CONFIRMATION";
+        if (aPendingConfirm !== bPendingConfirm) {
+          return aPendingConfirm ? -1 : 1;
+        }
+      }
+
       if (sortBy === "PRICE_DESC") {
         return getOrderTotalAmount(b) - getOrderTotalAmount(a);
       }

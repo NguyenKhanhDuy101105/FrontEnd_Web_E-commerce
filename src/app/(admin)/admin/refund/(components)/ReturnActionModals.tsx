@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import {
   XMarkIcon,
   CheckCircleIcon,
@@ -27,22 +27,22 @@ interface ReviewReturnModalProps {
   onConfirm: (returnId: string, note: string) => void;
 }
 
-export function ReviewReturnModal({
-  isOpen,
+interface ReviewReturnModalBodyProps {
+  actionType: "APPROVE" | "REJECT";
+  returnRequest: AdminReturnRequest;
+  submitting: boolean;
+  onClose: () => void;
+  onConfirm: (returnId: string, note: string) => void;
+}
+
+function ReviewReturnModalBody({
   actionType,
   returnRequest,
   submitting,
   onClose,
   onConfirm,
-}: ReviewReturnModalProps) {
+}: ReviewReturnModalBodyProps) {
   const [note, setNote] = useState("");
-
-  useEffect(() => {
-    if (isOpen) setNote("");
-  }, [isOpen, returnRequest]);
-
-  if (!isOpen || !returnRequest || !actionType) return null;
-
   const isApprove = actionType === "APPROVE";
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -150,6 +150,28 @@ export function ReviewReturnModal({
   );
 }
 
+export function ReviewReturnModal({
+  isOpen,
+  actionType,
+  returnRequest,
+  submitting,
+  onClose,
+  onConfirm,
+}: ReviewReturnModalProps) {
+  if (!isOpen || !returnRequest || !actionType) return null;
+
+  return (
+    <ReviewReturnModalBody
+      key={`${returnRequest.id}-${actionType}`}
+      actionType={actionType}
+      returnRequest={returnRequest}
+      submitting={submitting}
+      onClose={onClose}
+      onConfirm={onConfirm}
+    />
+  );
+}
+
 /* ===================== 2. MODAL NHẬN HÀNG & PHÂN LOẠI KHO ===================== */
 interface ReceiveReturnModalProps {
   isOpen: boolean;
@@ -162,37 +184,43 @@ interface ReceiveReturnModalProps {
   ) => void;
 }
 
-export function ReceiveReturnModal({
-  isOpen,
+interface ReceiveReturnModalBodyProps {
+  returnRequest: AdminReturnRequest;
+  submitting: boolean;
+  onClose: () => void;
+  onConfirm: (
+    returnId: string,
+    payload: { note: string; items: ReceiveReturnItemPayload[] },
+  ) => void;
+}
+
+function buildInitialItemQuantities(
+  items: AdminReturnRequest["items"] = [],
+): Record<string, { receivedQuantity: number; sellableQuantity: number }> {
+  const initial: Record<
+    string,
+    { receivedQuantity: number; sellableQuantity: number }
+  > = {};
+  items.forEach((item) => {
+    const defaultQty = item.approvedQuantity || item.requestedQuantity || 0;
+    initial[item.id] = {
+      receivedQuantity: defaultQty,
+      sellableQuantity: defaultQty,
+    };
+  });
+  return initial;
+}
+
+function ReceiveReturnModalBody({
   returnRequest,
   submitting,
   onClose,
   onConfirm,
-}: ReceiveReturnModalProps) {
+}: ReceiveReturnModalBodyProps) {
   const [note, setNote] = useState("");
   const [itemQuantities, setItemQuantities] = useState<
     Record<string, { receivedQuantity: number; sellableQuantity: number }>
-  >({});
-
-  useEffect(() => {
-    if (isOpen && returnRequest?.items) {
-      setNote("");
-      const initial: Record<
-        string,
-        { receivedQuantity: number; sellableQuantity: number }
-      > = {};
-      returnRequest.items.forEach((item) => {
-        const defaultQty = item.approvedQuantity || item.requestedQuantity || 0;
-        initial[item.id] = {
-          receivedQuantity: defaultQty,
-          sellableQuantity: defaultQty,
-        };
-      });
-      setItemQuantities(initial);
-    }
-  }, [isOpen, returnRequest]);
-
-  if (!isOpen || !returnRequest) return null;
+  >(() => buildInitialItemQuantities(returnRequest.items));
 
   const handleQtyChange = (
     returnItemId: string,
@@ -380,6 +408,26 @@ export function ReceiveReturnModal({
   );
 }
 
+export function ReceiveReturnModal({
+  isOpen,
+  returnRequest,
+  submitting,
+  onClose,
+  onConfirm,
+}: ReceiveReturnModalProps) {
+  if (!isOpen || !returnRequest) return null;
+
+  return (
+    <ReceiveReturnModalBody
+      key={returnRequest.id}
+      returnRequest={returnRequest}
+      submitting={submitting}
+      onClose={onClose}
+      onConfirm={onConfirm}
+    />
+  );
+}
+
 /* ===================== 3. MODAL HOÀN TẤT HOÀN TIỀN ĐƠN TRẢ ===================== */
 interface CompleteReturnRefundModalProps {
   isOpen: boolean;
@@ -392,24 +440,24 @@ interface CompleteReturnRefundModalProps {
   ) => void | Promise<void>;
 }
 
-export function CompleteReturnRefundModal({
-  isOpen,
+interface CompleteReturnRefundModalBodyProps {
+  returnRequest: AdminReturnRequest;
+  submitting: boolean;
+  onClose: () => void;
+  onConfirm: (
+    returnId: string,
+    refundReference: string,
+  ) => void | Promise<void>;
+}
+
+function CompleteReturnRefundModalBody({
   returnRequest,
   submitting,
   onClose,
   onConfirm,
-}: CompleteReturnRefundModalProps) {
+}: CompleteReturnRefundModalBodyProps) {
   const [refundReference, setRefundReference] = useState("");
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (isOpen) {
-      setRefundReference("");
-      setError("");
-    }
-  }, [isOpen, returnRequest?.id]);
-
-  if (!isOpen || !returnRequest) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -547,5 +595,25 @@ export function CompleteReturnRefundModal({
         </form>
       </div>
     </div>
+  );
+}
+
+export function CompleteReturnRefundModal({
+  isOpen,
+  returnRequest,
+  submitting,
+  onClose,
+  onConfirm,
+}: CompleteReturnRefundModalProps) {
+  if (!isOpen || !returnRequest) return null;
+
+  return (
+    <CompleteReturnRefundModalBody
+      key={returnRequest.id}
+      returnRequest={returnRequest}
+      submitting={submitting}
+      onClose={onClose}
+      onConfirm={onConfirm}
+    />
   );
 }
